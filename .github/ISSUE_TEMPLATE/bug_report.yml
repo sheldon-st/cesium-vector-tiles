@@ -1,0 +1,38 @@
+name: Bug report
+description: Something draws wrong, throws, or is slow.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. Screenshots help a lot for rendering bugs.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: |
+        The style (URL or JSON), the camera position, and the code that creates the layer.
+        A playground link works well: settings and the camera are kept in the URL.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "@artish-io/cesium-vector-tiles 0.1.0, cesium 1.148.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Chrome 140, macOS 26
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors
+      description: Console output, and anything `layer.errorEvent` reported.
+      render: text

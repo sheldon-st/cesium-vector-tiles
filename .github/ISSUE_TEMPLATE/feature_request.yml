@@ -1,0 +1,20 @@
+name: Feature request
+description: A style feature, option or API you need.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [docs/roadmap.md](https://github.com/artish-io/cesium-vector-tiles/blob/main/docs/roadmap.md) first: picking, more sources, icons and 3D are planned there.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The problem, the style or map it shows up in, and how MapLibre behaves there if it applies.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Ideas for the API
+      description: Optional. MapLibre-compatible names and semantics are preferred.
