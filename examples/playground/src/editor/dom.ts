@@ -36,13 +36,3 @@ export function iconButton(
     label,
   )
 }
-
-/** Whether a key event comes from somewhere the user is typing. */
-export function isTyping(event: Event): boolean {
-  const target = event.target
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest("input, textarea, select, .cm-editor") !== null)
-  )
-}

@@ -70,13 +70,8 @@ function rowsFor(text: string): number {
   return Math.min(12, rows)
 }
 
-/** Handlers a property row reports edits through. */
-export interface Edits {
-  /** A new value, while the user is still changing it (dragging). */
-  input(value: unknown): void
-  /** The change is complete: one undo step. */
-  commit(): void
-}
+/** Called with each new value, including while dragging. */
+export type SetValue = (value: unknown) => void
 
 /**
  * A JSON text field. Parses on every keystroke (marking errors), applies on
@@ -84,7 +79,7 @@ export interface Edits {
  */
 export function jsonField(
   value: unknown,
-  edits: Edits,
+  set: SetValue,
   options: { placeholder?: string; allowEmpty?: boolean } = {},
 ): HTMLTextAreaElement {
   const text = value === undefined ? "" : pretty(value)
@@ -111,8 +106,7 @@ export function jsonField(
     field.classList.toggle("invalid", !parsed.ok)
     if (!parsed.ok || field.value === last) return
     last = field.value
-    edits.input(parsed.value)
-    edits.commit()
+    set(parsed.value)
   }
   field.addEventListener("input", () => {
     const { ok } = parse()
@@ -130,7 +124,7 @@ export function jsonField(
   return field
 }
 
-function colorControl(value: string, edits: Edits): HTMLElement {
+function colorControl(value: string, set: SetValue): HTMLElement {
   const parsed = parseColor(value) ?? { hex: "#000000", alpha: 1 }
   const text = h("input", { type: "text", value, spellcheck: false })
   const picker = h("input", { type: "color", value: parsed.hex })
@@ -138,16 +132,14 @@ function colorControl(value: string, edits: Edits): HTMLElement {
     // Keep the colour's transparency: the picker has none.
     const alpha = parseColor(text.value)?.alpha ?? 1
     text.value = withAlpha(picker.value, alpha)
-    edits.input(text.value)
+    set(text.value)
   })
-  picker.addEventListener("change", () => edits.commit())
   text.addEventListener("change", () => {
     const color = parseColor(text.value)
     text.classList.toggle("invalid", !color)
     if (!color) return
     picker.value = color.hex
-    edits.input(text.value)
-    edits.commit()
+    set(text.value)
   })
   return h("div", { class: "color" }, picker, text)
 }
@@ -162,7 +154,7 @@ function stepFor(spec: PropertySpec): number {
 function numberControl(
   value: number,
   spec: PropertySpec,
-  edits: Edits,
+  set: SetValue,
 ): HTMLElement {
   const step = stepFor(spec)
   const number = h("input", {
@@ -173,10 +165,8 @@ function numberControl(
     max: spec.maximum === undefined ? undefined : String(spec.maximum),
   })
   number.addEventListener("input", () => {
-    if (number.value !== "" && number.validity.valid)
-      edits.input(Number(number.value))
+    if (number.value !== "" && number.validity.valid) set(Number(number.value))
   })
-  number.addEventListener("change", () => edits.commit())
   if (spec.minimum === undefined || spec.maximum === undefined) return number
   const range = h("input", {
     type: "range",
@@ -187,9 +177,8 @@ function numberControl(
   })
   range.addEventListener("input", () => {
     number.value = range.value
-    edits.input(Number(range.value))
+    set(Number(range.value))
   })
-  range.addEventListener("change", () => edits.commit())
   number.addEventListener("input", () => {
     range.value = number.value
   })
@@ -205,18 +194,15 @@ function enumValues(spec: PropertySpec): string[] {
 function literalControl(
   value: unknown,
   spec: PropertySpec,
-  edits: Edits,
+  set: SetValue,
 ): HTMLElement | undefined {
   if (spec.type === "color" && typeof value === "string")
-    return colorControl(value, edits)
+    return colorControl(value, set)
   if (spec.type === "number" && typeof value === "number")
-    return numberControl(value, spec, edits)
+    return numberControl(value, spec, set)
   if (spec.type === "boolean" && typeof value === "boolean") {
     const box = h("input", { type: "checkbox", checked: value })
-    box.addEventListener("change", () => {
-      edits.input(box.checked)
-      edits.commit()
-    })
+    box.addEventListener("change", () => set(box.checked))
     return box
   }
   if (spec.type === "enum" && typeof value === "string") {
@@ -227,10 +213,7 @@ function literalControl(
         h("option", { value: v, selected: v === value }, v),
       ),
     )
-    select.addEventListener("change", () => {
-      edits.input(select.value)
-      edits.commit()
-    })
+    select.addEventListener("change", () => set(select.value))
     return select
   }
   if (
@@ -238,10 +221,7 @@ function literalControl(
     typeof value === "string"
   ) {
     const text = h("input", { type: "text", value, spellcheck: false })
-    text.addEventListener("change", () => {
-      edits.input(text.value)
-      edits.commit()
-    })
+    text.addEventListener("change", () => set(text.value))
     return text
   }
   return undefined
@@ -285,19 +265,17 @@ export function propertyRow(
   name: string,
   spec: PropertySpec,
   value: unknown,
-  edits: Edits & { remove(): void },
+  set: SetValue,
+  remove: () => void,
 ): HTMLElement {
   const row = h("div", { class: "prop" })
   const label = h("label", { title: describe(name, spec) }, name)
   const slot = h("div", { class: "control" })
   let asJson = false
   let current = value
-  const tracked: Edits = {
-    input(next) {
-      current = next
-      edits.input(next)
-    },
-    commit: () => edits.commit(),
+  const tracked: SetValue = (next) => {
+    current = next
+    set(next)
   }
   const render = () => {
     const literal = asJson ? undefined : literalControl(current, spec, tracked)
@@ -313,7 +291,7 @@ export function propertyRow(
     label,
     slot,
     toggle,
-    iconButton("×", "Remove (use the default)", edits.remove),
+    iconButton("×", "Remove (use the default)", remove),
   )
   return row
 }

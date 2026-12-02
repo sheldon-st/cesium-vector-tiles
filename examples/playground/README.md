@@ -30,8 +30,7 @@ swipe, set `VITE_CARTO_API_KEY` in `apps/vector-tiles-demo/.env.local`.
 
 **Basemap → Style editor…** opens a panel docked on the left (drag its
 edge to resize). Every edit goes through `VectorTileLayer`'s public API and
-draws live; ⌘/Ctrl+Z and ⌘/Ctrl+Shift+Z undo and redo, from the panel or
-the map.
+draws live.
 
 - **Layers** tab: the style's layers, top of the map first, grouped by map
   theme (labels, roads, boundaries, buildings, water, land, background),

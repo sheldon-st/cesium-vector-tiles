@@ -6,8 +6,7 @@ import type {
   VectorTileLayer,
 } from "@workspace/cesium-vector-tiles"
 import { GROUP_BY, type GroupBy } from "./classify.ts"
-import { h, iconButton, isTyping } from "./dom.ts"
-import { StyleHistory } from "./history.ts"
+import { h, iconButton } from "./dom.ts"
 import { JsonEditor, type JsonScope } from "./json-editor.ts"
 import { LayerInspector } from "./layer-inspector.ts"
 import { LayerTree } from "./layer-tree.ts"
@@ -61,14 +60,11 @@ function relativeTo(message: string, prefix: string): string {
  */
 export class StyleEditor {
   readonly element: HTMLElement
-  private readonly history = new StyleHistory()
   private readonly tree: LayerTree
   private readonly inspector: LayerInspector
   private readonly json: JsonEditor
   private readonly panels: Record<Tab, HTMLElement>
   private readonly tabs: Record<Tab, HTMLButtonElement>
-  private readonly undoButton: HTMLButtonElement
-  private readonly redoButton: HTMLButtonElement
   private readonly message = h("div", { class: "message", role: "status" })
   private readonly onLayout: () => void
   private readonly saved = readSaved()
@@ -91,7 +87,6 @@ export class StyleEditor {
       get target() {
         return editor.target
       },
-      history: this.history,
       changed: () => this.changed(),
       restructured: (id) => this.restructured(id),
       editJson: (id) => {
@@ -125,14 +120,6 @@ export class StyleEditor {
       this.save({ groupBy: this.tree.groupBy })
       this.renderTree()
     })
-
-    this.undoButton = iconButton("↶", "Undo (⌘/Ctrl+Z)", () => void this.undo())
-    this.redoButton = iconButton(
-      "↷",
-      "Redo (⌘/Ctrl+Shift+Z)",
-      () => void this.redo(),
-    )
-    this.history.onChange = () => this.updateHistoryButtons()
 
     const tab = (id: Tab, label: string) =>
       h(
@@ -173,8 +160,6 @@ export class StyleEditor {
         h(
           "div",
           { class: "actions" },
-          this.undoButton,
-          this.redoButton,
           iconButton("×", "Close", () => this.toggle(false)),
         ),
       ),
@@ -184,11 +169,9 @@ export class StyleEditor {
       resize,
     )
     document.body.append(this.element)
-    document.addEventListener("keydown", (event) => this.onKey(event))
     this.setWidth(this.saved.width)
     this.showTab(this.saved.tab)
     this.toggle(this.saved.open)
-    this.updateHistoryButtons()
   }
 
   get open(): boolean {
@@ -211,7 +194,6 @@ export class StyleEditor {
       )
     }
     this.layer = layer
-    this.history.clear()
     if (!layer) return
     if (this.selected && !layer.getLayer(this.selected))
       this.selected = undefined
@@ -277,7 +259,6 @@ export class StyleEditor {
 
   private setVisible(ids: string[], visible: boolean): void {
     const target = this.target
-    this.history.record(target.getStyle())
     for (const id of ids)
       target.setLayoutProperty(id, "visibility", visible ? "visible" : "none")
     if (this.selected && ids.includes(this.selected))
@@ -292,42 +273,19 @@ export class StyleEditor {
       .getStyle()
       .layers.map((l) => l.id)
       .filter((other) => other !== id)
-    this.history.record(target.getStyle())
     target.moveLayer(id, ids[ids.indexOf(aboveId) + 1])
     this.restructured(id)
   }
 
-  private async undo(): Promise<void> {
-    if (!this.layer) return
-    await this.travel(this.history.undo(this.layer.getStyle()))
-  }
-
-  private async redo(): Promise<void> {
-    if (!this.layer) return
-    await this.travel(this.history.redo(this.layer.getStyle()))
-  }
-
-  private async travel(style: VectorStyle | undefined): Promise<void> {
-    if (!style || !this.layer) return
-    try {
-      await this.layer.setStyle(style)
-    } catch (error) {
-      this.say(String((error as Error).message ?? error), true)
-    }
-    this.restructured()
-  }
-
   private async applyJson(scope: JsonScope, value: unknown): Promise<void> {
     const target = this.target
-    const before = target.getStyle()
     if (scope === "style") {
       await target.setStyle(value as VectorStyle)
-      this.history.record(before)
       this.restructured()
       return
     }
     const next = value as LayerSpecification
-    const ids = before.layers.map((l) => l.id)
+    const ids = target.getStyle().layers.map((l) => l.id)
     const index = ids.indexOf(scope.layer)
     if (typeof next.id !== "string" || !next.id)
       throw new Error("id: A layer needs an id")
@@ -347,7 +305,6 @@ export class StyleEditor {
     }
     if (failure)
       throw new Error(relativeTo(failure.message, `layers[${index}]`))
-    this.history.record(before)
     this.restructured(next.id)
   }
 
@@ -359,21 +316,6 @@ export class StyleEditor {
       this.json.invalidate(this.saved.tab === "json" && this.open)
       this.say(`Edit rejected: ${error.message}`, true)
     })
-  }
-
-  private onKey(event: KeyboardEvent): void {
-    if (!this.layer || !(event.metaKey || event.ctrlKey) || isTyping(event))
-      return
-    const key = event.key.toLowerCase()
-    if (key === "z" && !event.shiftKey) void this.undo()
-    else if ((key === "z" && event.shiftKey) || key === "y") void this.redo()
-    else return
-    event.preventDefault()
-  }
-
-  private updateHistoryButtons(): void {
-    this.undoButton.disabled = !this.history.canUndo
-    this.redoButton.disabled = !this.history.canRedo
   }
 
   private say(text: string, error = false): void {

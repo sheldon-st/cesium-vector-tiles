@@ -16,7 +16,6 @@ import {
   propertyRow,
 } from "./controls.ts"
 import { h, iconButton } from "./dom.ts"
-import type { StyleHistory } from "./history.ts"
 
 const reference = latest as unknown as Record<
   string,
@@ -26,7 +25,6 @@ const reference = latest as unknown as Record<
 /** What the inspector needs from the editor around it. */
 export interface InspectorHost {
   readonly target: VectorTileLayer
-  readonly history: StyleHistory
   /** A value changed: refresh the tree and JSON (not the inspector). */
   changed(): void
   /** The layer list changed: refresh everything. */
@@ -60,11 +58,7 @@ export class LayerInspector {
     const layer = id === undefined ? undefined : target.getLayer(id)
     if (!layer) {
       this.element.replaceChildren(
-        h(
-          "p",
-          { class: "hint" },
-          "Pick a layer to edit it. Edits draw live; ⌘/Ctrl+Z undoes them.",
-        ),
+        h("p", { class: "hint" }, "Pick a layer to edit it. Edits draw live."),
       )
       return
     }
@@ -115,7 +109,7 @@ export class LayerInspector {
   }
 
   private zoomSection(layer: Layer): HTMLElement {
-    const { target, history } = this.host
+    const { target } = this.host
     const min = h("input", {
       type: "number",
       min: "0",
@@ -132,14 +126,10 @@ export class LayerInspector {
     })
     const apply = () => {
       if (!min.validity.valid || !max.validity.valid) return
-      history.before(target.getStyle())
       target.setLayerZoomRange(layer.id, Number(min.value), Number(max.value))
       this.host.changed()
     }
-    for (const input of [min, max]) {
-      input.addEventListener("input", apply)
-      input.addEventListener("change", () => history.commit())
-    }
+    for (const input of [min, max]) input.addEventListener("input", apply)
     return h(
       "section",
       {},
@@ -158,7 +148,7 @@ export class LayerInspector {
   }
 
   private filterSection(layer: Layer): HTMLElement {
-    const { target, history } = this.host
+    const { target } = this.host
     const filter = "filter" in layer ? layer.filter : undefined
     return h(
       "section",
@@ -166,13 +156,9 @@ export class LayerInspector {
       h("h4", { title: "Which features this layer draws" }, "Filter"),
       jsonField(
         filter,
-        {
-          input: (value) => {
-            history.before(target.getStyle())
-            target.setFilter(layer.id, value as FilterSpecification | undefined)
-            this.host.changed()
-          },
-          commit: () => history.commit(),
+        (value) => {
+          target.setFilter(layer.id, value as FilterSpecification | undefined)
+          this.host.changed()
         },
         { placeholder: "No filter: every feature", allowEmpty: true },
       ),
@@ -180,14 +166,13 @@ export class LayerInspector {
   }
 
   private groupSection(layer: Layer, group: "layout" | "paint"): HTMLElement {
-    const { target, history } = this.host
+    const { target } = this.host
     const specs = reference[`${group}_${layer.type}`] ?? {}
     const values = (layer[group as keyof Layer] ?? {}) as Record<
       string,
       unknown
     >
     const set = (name: string, value: unknown) => {
-      history.before(target.getStyle())
       if (group === "paint") target.setPaintProperty(layer.id, name, value)
       else target.setLayoutProperty(layer.id, name, value)
       this.host.changed()
@@ -195,15 +180,16 @@ export class LayerInspector {
     const rows = Object.keys(values)
       .filter((name) => specs[name])
       .map((name) =>
-        propertyRow(name, specs[name] as PropertySpec, values[name], {
-          input: (value) => set(name, value),
-          commit: () => history.commit(),
-          remove: () => {
+        propertyRow(
+          name,
+          specs[name] as PropertySpec,
+          values[name],
+          (value) => set(name, value),
+          () => {
             set(name, undefined)
-            history.commit()
             this.render(layer.id)
           },
-        }),
+        ),
       )
     const unset = Object.keys(specs).filter((name) => !(name in values))
     const add = h(
@@ -217,7 +203,6 @@ export class LayerInspector {
       const spec = specs[name]
       if (!spec) return
       set(name, initialValue(spec))
-      history.commit()
       this.render(layer.id)
     })
     return h(
@@ -232,32 +217,28 @@ export class LayerInspector {
 
   /** Moves a layer one step in draw order (+1 = drawn above the next). */
   private move(layer: Layer, step: 1 | -1): void {
-    const { target, history } = this.host
+    const { target } = this.host
     const ids = target.getStyle().layers.map((l) => l.id)
     const index = ids.indexOf(layer.id)
     if (step > 0 && index === ids.length - 1) return
     if (step < 0 && index === 0) return
-    history.record(target.getStyle())
     // moveLayer puts it before (below) beforeId; undefined = top.
     target.moveLayer(layer.id, step > 0 ? ids[index + 2] : ids[index - 1])
     this.host.restructured(layer.id)
   }
 
   private duplicate(layer: Layer): void {
-    const { target, history } = this.host
-    const style = target.getStyle()
-    const ids = style.layers.map((l) => l.id)
+    const { target } = this.host
+    const ids = target.getStyle().layers.map((l) => l.id)
     const copy = { ...layer, id: uniqueId(layer.id, new Set(ids)) }
-    history.record(style)
     target.addLayer(copy, ids[ids.indexOf(layer.id) + 1])
     this.host.restructured(copy.id)
   }
 
   private remove(layer: Layer): void {
-    const { target, history } = this.host
+    const { target } = this.host
     const ids = target.getStyle().layers.map((l) => l.id)
     const index = ids.indexOf(layer.id)
-    history.record(target.getStyle())
     target.removeLayer(layer.id)
     this.host.restructured(ids[index + 1] ?? ids[index - 1])
   }
