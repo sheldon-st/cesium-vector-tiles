@@ -1,11 +1,11 @@
-# cesium-vector-tiles
+# @artish-io/cesium-vector-tiles
 
 [MapLibre styles](https://maplibre.org/maplibre-style-spec/) in
 [CesiumJS](https://cesium.com/platform/cesiumjs/): vector (MVT) tiles painted
 in workers as an imagery layer, with labels placed on screen above the globe.
 
 ```ts
-import { VectorTileLayer } from "@workspace/cesium-vector-tiles"
+import { VectorTileLayer } from "@artish-io/cesium-vector-tiles"
 
 const layer = await VectorTileLayer.fromStyle(
   "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
@@ -14,11 +14,18 @@ layer.addTo(viewer)
 layer.setPaintProperty("water", "fill-color", "#9cf")
 ```
 
-Private to this monorepo for now, as `@workspace/cesium-vector-tiles`. It is
-written to be published later. It depends only on `cesium` (a peer) and
-`@maplibre/maplibre-gl-style-spec`, never on other `@workspace/*` packages
-(Fallow rule `vector-tiles-standalone`). What's planned next is in
-[docs/roadmap.md](docs/roadmap.md).
+Source, playground and roadmap:
+[github.com/artish-io/cesium-vector-tiles](https://github.com/artish-io/cesium-vector-tiles).
+The repository README explains how it works; this page is the API reference.
+
+## Install
+
+```bash
+npm install @artish-io/cesium-vector-tiles cesium
+```
+
+`cesium` (1.147 or later) is a peer dependency. The only other dependency is
+`@maplibre/maplibre-gl-style-spec`, which loads only in the workers.
 
 ## Why
 
@@ -98,7 +105,7 @@ Other members: `show`, `labels` (the `VectorTileLabels`), `imageryLayer`,
 
 ### The parts: `VectorTileImageryProvider` and `VectorTileLabels`
 
-For hosts that manage imagery layers themselves (OpenGeo does):
+For hosts that manage imagery layers themselves:
 
 ```ts
 const provider = await VectorTileImageryProvider.fromStyle(styleUrl)
@@ -188,8 +195,9 @@ const workers = new VectorTilePool({
 await VectorTileLayer.fromStyle(style, { workers })
 ```
 
-The default worker is `new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })`.
-Vite, webpack 5, esbuild and Rollup emit it.
+The default worker is `new Worker(new URL("./worker.js", import.meta.url), { type: "module" })`.
+Vite, webpack 5, esbuild and Rollup emit it. If your setup doesn't, bundle
+`dist/core/worker.js` into one file, serve it, and pass `createWorker`.
 
 ## Entries
 
@@ -200,8 +208,7 @@ Vite, webpack 5, esbuild and Rollup emit it.
 | `./declutter` | `CollisionGrid`, `RepeatGuard`, `ThrottledPass`, `makeHorizonTest`, for other label layers  | At startup                        |
 | `./core`      | Engine-free loading, styling, painting and the worker pool                                  | For wrapping another engine       |
 
-`src/core/` must not import Cesium (Fallow rule
-`vector-tiles-core-is-engine-free`). It contains:
+`src/core/` never imports Cesium. It contains:
 
 - `load.ts`, `request.ts`: style and TileJSON loading, `transformRequest`.
 - `mvt.ts`: a lazy, flat MVT decoder modelled on `ol/format/MVT`.
@@ -230,8 +237,7 @@ scene).
 
 ## Tests
 
-`pnpm test:vector-tiles` (Node's test runner on the TypeScript sources)
-covers:
+`pnpm test` runs Node's test runner on the TypeScript sources. It covers:
 
 - decoding, style compiling (global state, visibility expressions, other
   sources), and tile maths;
@@ -242,5 +248,9 @@ covers:
 - tile cover of a view, flat and tilted.
 
 Map behaviour (repaints without blank frames, edit batching, label timing) is
-checked in the demo, [`apps/vector-tiles-demo`](../../apps/vector-tiles-demo)
-(`pnpm demo`), which has every option and a style editor on a panel.
+checked in the [playground](https://github.com/artish-io/cesium-vector-tiles/tree/main/examples/playground),
+which has every option and a style editor on a panel.
+
+## License
+
+MIT

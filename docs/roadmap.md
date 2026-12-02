@@ -156,13 +156,18 @@ panning stays as it is.
 
 ## 8. Publishing
 
-- Pick the name and the license.
-- Build to JavaScript and `.d.ts`; workspace packages ship raw TypeScript. Emit
-  the worker as its own file, and keep `new URL("./worker.js",
-  import.meta.url)` so bundlers find it.
-- Fill in `files`, `repository`, `sideEffects: false` and peer ranges. Test
-  the supported Cesium range in CI.
-- Move `apps/vector-tiles-demo` along as `examples/demo`.
+Done: the name (`@artish-io/cesium-vector-tiles`), the MIT license, the
+build to JavaScript and `.d.ts` with the worker as its own file, the package
+metadata, package checks in CI (publint, arethetypeswrong), and the
+playground on GitHub Pages.
+
+Left:
+
+- A release workflow that publishes to npm with provenance from a tag.
+- Test the supported Cesium range in CI: the oldest `cesium` the peer range
+  allows and the latest.
+- A smoke test that installs the packed tarball into a fresh Vite app and
+  webpack app and checks the worker loads.
 
 ## Smaller gaps
 

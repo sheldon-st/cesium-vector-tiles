@@ -1,21 +1,37 @@
-# vector-tiles-demo
+# playground
 
-A demo and testbed for [`cesium-vector-tiles`](../../packages/cesium-vector-tiles).
-It shows a full-window Cesium globe with a vector basemap, plus a panel to
-change every option live.
+The demo and testbed for
+[`@artish-io/cesium-vector-tiles`](../../packages/cesium-vector-tiles): a
+full-window Cesium globe with a vector basemap, a panel to change every option
+live, and a style editor. It's published at
+[artish-io.github.io/cesium-vector-tiles](https://artish-io.github.io/cesium-vector-tiles/).
 
 It uses only the package's public API, plus `cesium`, `lil-gui`, CodeMirror
-and MapLibre's style-spec (for the style editor). It's meant
-to move with the package to its own repository, as `examples/demo`.
+and MapLibre's style-spec (for the style editor), so it doubles as an example
+of using the library from a Vite app.
 
 ## Run
 
 ```bash
-pnpm demo            # from the repo root; http://localhost:5175
+pnpm dev             # from the repo root; http://localhost:5175
 ```
 
+It reads the library's TypeScript sources, so edits there reload here.
+`USE_DIST=1` builds against the library's `dist/` instead (run `pnpm build`
+first), and `BASE_PATH=/sub/path/` serves it from a sub-path.
+
 Raster CARTO tiles need an API key; vector tiles don't. To use the raster
-swipe, set `VITE_CARTO_API_KEY` in `apps/vector-tiles-demo/.env.local`.
+swipe, set `VITE_CARTO_API_KEY` in `examples/playground/.env.local`.
+
+## Using the library from Vite
+
+Two settings in [`vite.config.ts`](vite.config.ts) matter for any Cesium app,
+not only this one:
+
+- `worker: { format: "es" }`: the tile painters are module workers.
+- `CESIUM_BASE_URL`, plus Cesium's static assets served from that path. Here
+  [`scripts/ensure-cesium-assets.mjs`](scripts/ensure-cesium-assets.mjs) links
+  them into `public/cesium` on install.
 
 ## What you can try
 
@@ -61,8 +77,8 @@ hash. Copy the address to share an exact view.
 
 ## Notes
 
-- The renderer is set up like OpenGeo's map: no sky box, sun, moon, FXAA or
-  OIT, device-pixel resolution at rest and CSS pixels while moving.
+- The renderer is set up for a basemap: no sky box, sun, moon, FXAA or OIT,
+  device-pixel resolution at rest and CSS pixels while moving.
 - In dev, `window.demo` holds the widget and the current `VectorTileLayer`,
   for poking at from the console (e.g.
   `demo.layer.setPaintProperty("water", "fill-color", "#9cf")`).
