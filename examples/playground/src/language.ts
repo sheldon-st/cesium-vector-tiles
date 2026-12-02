@@ -1,4 +1,4 @@
-import type { VectorStyle } from "@workspace/cesium-vector-tiles"
+import type { VectorStyle } from "@artish-io/cesium-vector-tiles"
 
 /** Label languages to switch between; "" shows each place's local name. */
 export const LANGUAGES: Record<string, string> = {

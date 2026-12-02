@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "display": "Emit for npm: one .js, .d.ts and source map per module",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "rewriteRelativeImportExtensions": true
+  }
+}

@@ -2,7 +2,7 @@ import {
   DEFAULT_LABEL_OPTIONS,
   type LabelOptions,
   MAPLIBRE_SCREEN_SPACE_ERROR,
-} from "@workspace/cesium-vector-tiles/options"
+} from "@artish-io/cesium-vector-tiles/options"
 
 /** Everything the panel controls. Kept in the URL hash, so views can be shared. */
 export interface Settings extends LabelOptions {

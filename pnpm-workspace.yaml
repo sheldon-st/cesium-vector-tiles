@@ -1,0 +1,8 @@
+packages:
+  - "packages/*"
+  - "examples/*"
+
+allowBuilds:
+  esbuild: true
+  # Installs the git hooks from lefthook.yml; skipped when CI is set.
+  lefthook: true

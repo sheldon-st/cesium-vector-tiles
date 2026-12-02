@@ -1,4 +1,4 @@
-import type { VectorStyle } from "@workspace/cesium-vector-tiles"
+import type { VectorStyle } from "@artish-io/cesium-vector-tiles"
 import {
   drawnAs,
   type GroupBy,

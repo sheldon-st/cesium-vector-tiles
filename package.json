@@ -1,0 +1,26 @@
+{
+  "name": "cesium-vector-tiles-repo",
+  "private": true,
+  "description": "Workspace root for @artish-io/cesium-vector-tiles and its examples.",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter playground dev",
+    "build": "pnpm --recursive build",
+    "typecheck": "pnpm --recursive typecheck",
+    "test": "pnpm --recursive test",
+    "lint": "biome lint",
+    "format": "biome format --write",
+    "check": "biome check",
+    "check:package": "pnpm --filter @artish-io/cesium-vector-tiles check:package",
+    "verify": "biome ci . && pnpm typecheck && pnpm test && pnpm build && pnpm check:package"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "lefthook": "2.2.4",
+    "typescript": "~7.0.2"
+  },
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=22.18"
+  }
+}

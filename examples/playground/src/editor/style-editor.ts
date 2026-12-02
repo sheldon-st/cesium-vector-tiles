@@ -4,7 +4,7 @@ import type {
   VectorStyle,
   VectorTileError,
   VectorTileLayer,
-} from "@workspace/cesium-vector-tiles"
+} from "@artish-io/cesium-vector-tiles"
 import { GROUP_BY, type GroupBy } from "./classify.ts"
 import { h, iconButton } from "./dom.ts"
 import { JsonEditor, type JsonScope } from "./json-editor.ts"

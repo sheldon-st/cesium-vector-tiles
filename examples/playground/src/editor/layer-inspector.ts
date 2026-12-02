@@ -1,8 +1,8 @@
-import { latest } from "@maplibre/maplibre-gl-style-spec"
 import type {
   FilterSpecification,
   VectorTileLayer,
-} from "@workspace/cesium-vector-tiles"
+} from "@artish-io/cesium-vector-tiles"
+import { latest } from "@maplibre/maplibre-gl-style-spec"
 import {
   drawnAs,
   type Layer,

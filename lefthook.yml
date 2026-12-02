@@ -1,0 +1,21 @@
+# Git hooks, installed by `pnpm install` (lefthook's postinstall; skipped when
+# CI is set). Skip once with `LEFTHOOK=0 git commit …`.
+
+pre-commit:
+  jobs:
+    # Only the staged files. Safe fixes and formatting are applied and
+    # re-staged; anything left fails the commit.
+    - name: biome
+      glob: "*.{js,mjs,cjs,ts,json,jsonc,css,md}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: biome
+      run: pnpm exec biome ci --no-errors-on-unmatched
+    - name: typecheck
+      run: pnpm typecheck
+    - name: test
+      run: pnpm test

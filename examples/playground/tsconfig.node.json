@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "display": "Vite config, which runs in Node",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "vite.config.ts"
+  ]
+}

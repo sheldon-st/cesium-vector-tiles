@@ -1,3 +1,4 @@
+import type { VectorStyle } from "@artish-io/cesium-vector-tiles"
 import { json, jsonParseLinter } from "@codemirror/lang-json"
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language"
 import {
@@ -11,7 +12,6 @@ import { type EditorState, Prec } from "@codemirror/state"
 import { oneDark } from "@codemirror/theme-one-dark"
 import { EditorView, keymap } from "@codemirror/view"
 import { format, validateStyleMin } from "@maplibre/maplibre-gl-style-spec"
-import type { VectorStyle } from "@workspace/cesium-vector-tiles"
 import { basicSetup } from "codemirror"
 import { drawnAs, type Layer, vectorSourceOf } from "./classify.ts"
 import { h } from "./dom.ts"

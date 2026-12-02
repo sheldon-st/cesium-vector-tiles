@@ -1,16 +1,18 @@
 {
-  "name": "vector-tiles-demo",
-  "version": "0.3.0",
+  "name": "playground",
+  "version": "0.0.0",
   "private": true,
+  "description": "Testbed for @artish-io/cesium-vector-tiles: every option on a panel, and a style editor.",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/ensure-cesium-assets.mjs",
     "dev": "vite --port 5175",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "preview": "vite preview --port 4175"
   },
   "dependencies": {
+    "@artish-io/cesium-vector-tiles": "workspace:*",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/lint": "^6.9.8",
@@ -18,13 +20,12 @@
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.44.2",
     "@maplibre/maplibre-gl-style-spec": "^26.11.0",
-    "@workspace/cesium-vector-tiles": "workspace:*",
     "cesium": "^1.147.0",
     "codemirror": "^6.0.2",
     "lil-gui": "^0.21.0"
   },
   "devDependencies": {
-    "@workspace/typescript-config": "workspace:*",
+    "@types/node": "^24.10.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }

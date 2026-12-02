@@ -1,7 +1,7 @@
 import type {
   LayerSpecification,
   VectorStyle,
-} from "@workspace/cesium-vector-tiles"
+} from "@artish-io/cesium-vector-tiles"
 
 export type Layer = LayerSpecification
 

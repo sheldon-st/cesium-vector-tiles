@@ -4,7 +4,7 @@ import {
   type VectorStyle,
   type VectorTileError,
   VectorTileLayer,
-} from "@workspace/cesium-vector-tiles"
+} from "@artish-io/cesium-vector-tiles"
 import {
   BoundingSphere,
   Cartesian2,
@@ -63,7 +63,7 @@ const widget = new CesiumWidget(element("map"), {
   // Device pixels when settings.deviceResolution (set below); Cesium's
   // default renders at CSS pixels, which is soft on high-density screens.
   useBrowserRecommendedResolution: false,
-  // The same renderer setup as OpenGeo's map: no star field, and no
+  // A lean renderer setup for a basemap: no star field, and no
   // order-independent translucency, whose extra passes every translucent
   // label glyph would pay for each frame.
   skyBox: false,
@@ -295,7 +295,7 @@ function applyCompare(): void {
         url: withCartoKey(preset.raster),
         subdomains: ["a", "b", "c", "d"],
         credit: CREDIT,
-        // @2x tiles drawn as OpenGeo draws its raster basemaps.
+        // @2x tiles drawn at 512 px, the usual setup for raster basemaps.
         tileWidth: 512,
         tileHeight: 512,
         maximumLevel: 20,
