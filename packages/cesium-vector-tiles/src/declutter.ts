@@ -100,7 +100,8 @@ export class RepeatGuard {
  */
 export class ThrottledPass {
   private readonly pass: () => void
-  private readonly interval: number
+  /** Minimum ms between runs; can change between runs. */
+  interval: number
   private timer: ReturnType<typeof setTimeout> | null = null
   private last = 0
 

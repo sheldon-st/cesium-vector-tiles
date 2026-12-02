@@ -1,8 +1,9 @@
-import type { MapEngine } from "@workspace/geo-core"
-import type {
-  LabelCandidate,
-  TextAnchor,
-  TileId,
+import type { LonLatBounds, MapEngine } from "@workspace/geo-core"
+import {
+  type LabelCandidate,
+  type TextAnchor,
+  type TileId,
+  tileKey,
 } from "@workspace/geo-vector-tiles"
 import {
   Cartesian2,
@@ -29,6 +30,10 @@ import {
   perpendicular,
 } from "./line-label-glyphs.ts"
 import { placeAlongLine, type ScreenPoint } from "./line-placement.ts"
+import {
+  type BasemapLabelOptions,
+  DEFAULT_VECTOR_OPTIONS,
+} from "./vector-options.ts"
 
 /** Label candidates of one source tile at a camera zoom (MapLibre zoom). */
 export type LabelSource = (
@@ -36,14 +41,18 @@ export type LabelSource = (
   zoom: number,
 ) => Promise<LabelCandidate[]> | undefined
 
-/** Most labels alive at once. */
-const MAX_LABELS = 600
-/** Re-run the collision pass at most this often while the camera moves. */
-const PASS_THROTTLE_MS = 120
-/** Most source tiles read per view (a tilted 3D view can span many). */
-const MAX_TILES = 24
+/** Source tiles read for a view without margin (a tilted 3D view spans many). */
+const BASE_TILES = 24
+/** Most source tiles read for a view with its margin. */
+const MAX_TILES = 64
+/** Candidates are cached per this zoom step (MapLibre zoom). */
+const ZOOM_STEP = 0.25
+/** Tile × zoom-step candidate lists kept. */
+const CACHE_SIZE = 256
 
 interface Placed extends LabelCandidate {
+  /** The source tile it came from (ranks ties: nearest the view's centre). */
+  tile: string
   position: Cartesian3
   /** A line label's line as globe positions. */
   path?: Cartesian3[]
@@ -176,14 +185,41 @@ function placeLine(
   return { style: c, line, glyphs }
 }
 
+/** `bounds` grown by `margin` of its size on every side. */
+function grow(bounds: LonLatBounds, margin: number): LonLatBounds {
+  const [west, south, east0, north] = bounds
+  const east = east0 < west ? east0 + 360 : east0
+  const dx = (east - west) * margin
+  const dy = (north - south) * margin
+  return [
+    west - dx,
+    Math.max(-85.0511, south - dy),
+    east + dx,
+    Math.min(85.0511, north + dy),
+  ]
+}
+
+function toPlaced(candidate: LabelCandidate, tile: string): Placed {
+  const [horizontal, vertical] = ORIGINS[candidate.anchor] ?? ORIGINS.center
+  return {
+    ...candidate,
+    tile,
+    position: Cartesian3.fromDegrees(candidate.lon, candidate.lat),
+    path: candidate.line && pathPositions(candidate.line.path),
+    horizontal,
+    vertical,
+  }
+}
+
 /**
  * Source tiles (at `z`) covering a view, nearest the centre first, at most
- * `MAX_TILES`.
+ * `maxTiles`.
  * @internal Exported for tests.
  */
 export function tilesInView(
-  bounds: [number, number, number, number],
+  bounds: LonLatBounds,
   z: number,
+  maxTiles = BASE_TILES,
 ): TileId[] {
   const [west, south, east0, north] = bounds
   const east = east0 < west ? east0 + 360 : east0
@@ -203,7 +239,7 @@ export function tilesInView(
   const cy = (y0 + y1) / 2
   // Only a window around the centre can make the cut, so a whole-world view
   // never enumerates millions of tiles.
-  const reach = Math.ceil(Math.sqrt(MAX_TILES))
+  const reach = Math.ceil(Math.sqrt(maxTiles))
   const xFrom = Math.max(x0, Math.floor(cx) - reach)
   const xTo = Math.min(x1, Math.ceil(cx) + reach, xFrom + n - 1)
   const yFrom = Math.max(y0, Math.floor(cy) - reach)
@@ -218,14 +254,15 @@ export function tilesInView(
         d: (x - cx) ** 2 + (y - cy) ** 2,
       })
   tiles.sort((a, b) => a.d - b.d)
-  return tiles.slice(0, MAX_TILES).map(({ z, x, y }) => ({ z, x, y }))
+  return tiles.slice(0, maxTiles).map(({ z, x, y }) => ({ z, x, y }))
 }
 
 /**
  * The basemap's place names, as screen-space Cesium labels, and its road and
  * river names, as glyphs laid along their lines: crisp at any tile scale,
- * never cut at tile edges. Candidates come from the vector
- * tiles in view (fetched when the camera stops); a throttled collision pass
+ * never cut at tile edges. Candidates come from the vector tiles in view and
+ * a margin around it (cached per tile and zoom step; fetched while the camera
+ * moves, throttled, or when it stops, per the options); a throttled collision pass
  * picks winners in MapLibre's order: higher style layers first, then
  * `symbol-sort-key`, then feature order. Labels draw beneath data layers.
  */
@@ -239,18 +276,34 @@ export class BasemapLabels {
   private candidates: Placed[] = []
   private visible = false
   private request = 0
-  private readonly throttle = new ThrottledPass(
-    () => this.pass(),
-    PASS_THROTTLE_MS,
-  )
+  private applied = 0
+  private options: BasemapLabelOptions
+  /** Candidates per source tile and zoom step, converted once. */
+  private readonly cache = new Map<string, Promise<Placed[]>>()
+  private readonly placement: ThrottledPass
+  private readonly fetching: ThrottledPass
   private readonly offCamera: () => void
   private readonly offMoveEnd: () => void
   private destroyed = false
 
-  constructor(engine: MapEngine, source: LabelSource, maxZoom: number) {
+  constructor(
+    engine: MapEngine,
+    source: LabelSource,
+    maxZoom: number,
+    options: BasemapLabelOptions = DEFAULT_VECTOR_OPTIONS.labels,
+  ) {
     this.engine = engine
     this.source = source
     this.maxZoom = maxZoom
+    this.options = options
+    this.placement = new ThrottledPass(
+      () => this.pass(),
+      options.placementInterval,
+    )
+    this.fetching = new ThrottledPass(
+      () => void this.refresh(),
+      options.updateInterval,
+    )
     const { scene } = engine.viewer
     this.collection = new LabelCollection({ scene })
     this.collection.show = false
@@ -271,51 +324,87 @@ export class BasemapLabels {
     this.engine.requestRender()
   }
 
-  /** Fetches candidates for the current view, then places them. */
+  /** Applies new options; takes effect on the next pass. */
+  configure(options: BasemapLabelOptions): void {
+    const previous = this.options
+    this.options = options
+    this.placement.interval = options.placementInterval
+    this.fetching.interval = options.updateInterval
+    if (!this.visible) return
+    if (options.preloadMargin !== previous.preloadMargin) void this.refresh()
+    else this.placement.run()
+  }
+
+  /** Fetches candidates for the view and its margin, then places them. */
   async refresh(): Promise<void> {
     if (this.destroyed || !this.visible) return
     const appZoom = this.engine.getZoom()
     const bounds = this.engine.getViewBounds({ wrapLongitude: true })
     if (appZoom === undefined || !bounds) return
     // The app's zoom counts 256 px tiles; MapLibre styles count 512 px ones.
-    const zoom = appZoom - 1
+    const zoom = Math.round((appZoom - 1) / ZOOM_STEP) * ZOOM_STEP
     const z = Math.max(0, Math.min(this.maxZoom, Math.floor(zoom)))
+    const margin = this.options.preloadMargin
+    const maxTiles = Math.min(
+      MAX_TILES,
+      Math.ceil(BASE_TILES * (1 + 2 * margin) ** 2),
+    )
+    const tiles = tilesInView(grow(bounds, margin), z, maxTiles)
     const token = ++this.request
-    const lists = await Promise.all(
-      tilesInView(bounds, z).map(
-        (tile) =>
-          this.source(tile, zoom)?.catch((error: unknown) => {
-            console.warn("Basemap labels failed for a tile", error)
-            return []
-          }) ?? [],
-      ),
+    const lists = await Promise.all(tiles.map((t) => this.tileLabels(t, zoom)))
+    // Apply unless a newer refresh already has. Waiting for the newest one
+    // would show nothing while a pan outruns the workers.
+    if (this.destroyed || token < this.applied) return
+    this.applied = token
+    // Ties across tiles keep tile order: nearest the view's centre first.
+    const rank = new Map(tiles.map((tile, i) => [tileKey(tile), i]))
+    const tileRank = (c: Placed) => rank.get(c.tile) ?? 0
+    this.candidates = lists
+      .flat()
+      .sort(
+        (a, b) =>
+          b.layer - a.layer ||
+          a.sortKey - b.sortKey ||
+          tileRank(a) - tileRank(b) ||
+          a.order - b.order,
+      )
+    this.placement.run()
+  }
+
+  /** A tile's candidates at a zoom step, from the cache or the workers. */
+  private tileLabels(tile: TileId, zoom: number): Promise<Placed[]> {
+    const id = tileKey(tile)
+    const key = `${id}@${zoom}`
+    const cached = this.cache.get(key)
+    if (cached) {
+      this.cache.delete(key)
+      this.cache.set(key, cached)
+      return cached
+    }
+    const pending = this.source(tile, zoom)
+    // The workers are busy: no labels from this tile until the next refresh.
+    if (!pending) return Promise.resolve([])
+    const placed = pending.then(
+      (list) => list.map((c) => toPlaced(c, id)),
+      (error: unknown) => {
+        console.warn("Basemap labels failed for a tile", error)
+        this.cache.delete(key)
+        return []
+      },
     )
-    if (this.destroyed || token !== this.request) return
-    const placed: Placed[] = []
-    lists.forEach((list, tileIndex) => {
-      for (const candidate of list) {
-        const [horizontal, vertical] =
-          ORIGINS[candidate.anchor] ?? ORIGINS.center
-        placed.push({
-          ...candidate,
-          // Ties across tiles keep tile order (nearest the centre first).
-          order: tileIndex * 1e6 + candidate.order,
-          position: Cartesian3.fromDegrees(candidate.lon, candidate.lat),
-          path: candidate.line && pathPositions(candidate.line.path),
-          horizontal,
-          vertical,
-        })
-      }
-    })
-    placed.sort(
-      (a, b) => b.layer - a.layer || a.sortKey - b.sortKey || a.order - b.order,
-    )
-    this.candidates = placed
-    this.throttle.run()
+    this.cache.set(key, placed)
+    while (this.cache.size > CACHE_SIZE) {
+      const oldest = this.cache.keys().next().value
+      if (oldest === undefined) break
+      this.cache.delete(oldest)
+    }
+    return placed
   }
 
   private schedule(): void {
-    if (!this.destroyed && this.visible) this.throttle.schedule()
+    if (this.destroyed || !this.visible) return
+    this.placement.schedule()
+    if (this.options.updateWhileMoving) this.fetching.schedule()
   }
 
   /** Picks the labels that fit on screen right now, and reconciles. */
@@ -341,10 +430,11 @@ export class BasemapLabels {
       lines: new Map(),
     }
     const { points: winners, lines } = state
+    const { maxLabels, lineLabels } = this.options
     for (const c of this.candidates) {
-      if (winners.size + lines.size >= MAX_LABELS) break
-      if (winners.has(c.key) || lines.has(c.key) || hidden?.(c.position))
-        continue
+      if (winners.size + lines.size >= maxLabels) break
+      if ((c.line && !lineLabels) || hidden?.(c.position)) continue
+      if (winners.has(c.key) || lines.has(c.key)) continue
       placeCandidate(c, state)
     }
     this.reconcile(winners)
@@ -392,7 +482,9 @@ export class BasemapLabels {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
-    this.throttle.cancel()
+    this.placement.cancel()
+    this.fetching.cancel()
+    this.cache.clear()
     this.offCamera()
     this.offMoveEnd()
     this.live.clear()
