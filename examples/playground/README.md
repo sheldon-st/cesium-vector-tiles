@@ -18,16 +18,17 @@ swipe, set `VITE_CARTO_API_KEY` in `apps/vector-tiles-demo/.env.local`.
 
 ## What you can try
 
-| Panel   | Controls                                                                                                                                                                                                                                                                                |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Basemap | **Style:** Positron, Voyager, Dark Matter, or any MapLibre style URL with one vector source. **Swipe vs raster:** CARTO raster tiles (no labels) on the left, vector tiles on the right; drag the divider.                                                                              |
-| Tiles   | **Screen-space error:** the globe's `maximumScreenSpaceError`. The default √½ picks the tile level MapLibre would. **Sharpness:** painted tile size.                                                                                                                                    |
-| Labels  | Every `BasemapLabelOptions` value: street names, update while moving, fetch and placement intervals, preload margin, most labels.                                                                                                                                                       |
-| View    | 2D, Columbus view or 3D. **Fly to:** preset places, including one across the antimeridian. **Device resolution**, **Lower while moving** (CSS-pixel resolution during camera motion), **OIT** (Cesium's order-independent translucency; reloads). **Frame rate:** Cesium's FPS counter. |
+| Panel        | Controls                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basemap      | **Style:** Positron, Voyager, Dark Matter, or any MapLibre style URL with one vector source. **Swipe vs raster:** CARTO raster tiles (no labels) on the left, vector tiles on the right; drag the divider.                                                                                                                                |
+| Tiles        | **Screen-space error:** the globe's `maximumScreenSpaceError`. The default √½ picks the tile level MapLibre would. **Paint for:** the `pixelRatio` tiles are painted at (the screen's, 1× or 2×).                                                                                                                                         |
+| Labels       | Every `LabelOptions` value: street names, update while moving, fetch and placement intervals, preload margin, most labels. **Language:** switches label names through the style's `global-state`, without repainting tiles.                                                                                                               |
+| View         | 2D, Columbus view or 3D. **Fly to:** preset places, including one across the antimeridian. **Tilted 3D view:** a pitched camera over a city. **Device resolution**, **Lower while moving** (CSS-pixel resolution during camera motion), **OIT** (Cesium's order-independent translucency; reloads). **Frame rate:** Cesium's FPS counter. |
+| Style editor | Pick a style layer and change its colour, line width or visibility live, through `setPaintProperty` and `setLayoutProperty`. Tiles repaint without the map going blank; label layers change without repainting tiles.                                                                                                                     |
 
-The top-left box shows the zoom the labels use (from `sceneView`), and the
-painters' running totals: tiles painted, average paint time per tile, and
-features per tile.
+The top-left box shows the zoom MapLibre would show at this camera, and the
+painters' running totals (`layer.stats`): tiles painted, average paint time
+per tile, and features per tile.
 
 Settings that differ from the defaults, and the camera, are kept in the URL
 hash. Copy the address to share an exact view.
@@ -36,8 +37,9 @@ hash. Copy the address to share an exact view.
 
 - The renderer is set up like OpenGeo's map: no sky box, sun, moon, FXAA or
   OIT, device-pixel resolution at rest and CSS pixels while moving.
-- In dev, `window.demo` holds the widget, the `BasemapView` and the current
-  basemap, for poking at from the console.
+- In dev, `window.demo` holds the widget and the current `VectorTileLayer`,
+  for poking at from the console (e.g.
+  `demo.layer.setPaintProperty("water", "fill-color", "#9cf")`).
 
 - The globe renders on demand (`requestRenderMode`). The frame rate counter
   only moves while something changes.

@@ -1,12 +1,33 @@
 # cesium-vector-tiles
 
-Vector (MVT) basemaps for [CesiumJS](https://cesium.com/platform/cesiumjs/),
-drawn from a [MapLibre style](https://maplibre.org/maplibre-style-spec/).
+[MapLibre styles](https://maplibre.org/maplibre-style-spec/) in
+[CesiumJS](https://cesium.com/platform/cesiumjs/): vector (MVT) tiles painted
+in workers as an imagery layer, with labels placed on screen above the globe.
+
+```ts
+import { VectorTileLayer } from "@workspace/cesium-vector-tiles"
+
+const layer = await VectorTileLayer.fromStyle(
+  "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+)
+layer.addTo(viewer)
+layer.setPaintProperty("water", "fill-color", "#9cf")
+```
 
 Private to this monorepo for now, as `@workspace/cesium-vector-tiles`. It is
-written to be published later: it depends only on `cesium` (a peer) and
+written to be published later. It depends only on `cesium` (a peer) and
 `@maplibre/maplibre-gl-style-spec`, never on other `@workspace/*` packages
-(Fallow rule `vector-tiles-standalone`).
+(Fallow rule `vector-tiles-standalone`). What's planned next is in
+[docs/roadmap.md](docs/roadmap.md).
+
+## Why
+
+Cesium's own `MVTDataProvider` (experimental) turns MVT into 3D Tiles styled
+with `Cesium3DTileStyle`. It has no labels, and Cesium doesn't plan to support
+MapLibre styles. Libraries that run MapLibre GL inside an imagery provider cost
+a WebGL context and frame time, and bake labels into tiles, where they stretch
+and get cut at tile edges. This package keeps the MapLibre style as the source
+of truth, paints off the main thread, and places labels the way MapLibre does.
 
 ## How it draws
 
@@ -14,67 +35,105 @@ The approach follows OpenLayers' "hybrid" vector tile render mode:
 
 - **Tiles**: an `ImageryProvider` whose tiles a pool of workers paints with
   `OffscreenCanvas`. The workers paint the style's `background`, `fill` and
-  `line` layers into `ImageBitmap`s and transfer them back. Draping, 2D,
-  Columbus view, 3D, imagery order and the tile cache all stay Cesium's.
-  Tiles are fetched through Cesium's `Resource`, so they share its per-server
-  request throttle. Zoom levels past the source's `maxzoom` reuse the decoded
-  source tile.
-- **Labels**: the style's `symbol` layers become label candidates, which are
-  placed on screen above the globe. Point labels are an SDF `LabelCollection`.
-  Street and river names are one rotated billboard per glyph along the line.
-  One collision pass places them in MapLibre's priority order. They follow the
-  camera while it moves, at a throttled rate.
+  `line` layers into `ImageBitmap`s and transfer them back.
+  - Draping (terrain included), 2D, Columbus view, 3D, imagery order and the
+    tile cache all stay Cesium's.
+  - Tiles are fetched through Cesium's `Resource`, so they share its
+    per-server request throttle.
+  - Zoom levels past the source's `maxzoom` reuse the decoded source tile.
+- **Labels**: the style's `symbol` layers become label candidates, placed on
+  screen above the globe.
+  - Point labels are an SDF `LabelCollection`.
+  - Street and river names are one rotated billboard per glyph along the line.
+  - One collision pass places them in MapLibre's priority order.
+  - They follow the camera while it moves, at a throttled rate.
+- **Styles**: compiled in the workers with MapLibre's own style-spec library,
+  so expressions, filters, legacy functions and `global-state` behave as in
+  MapLibre. The library never loads on the main thread.
 
 ## Use
 
-```ts
-import { createVectorBasemap, sceneView } from "@workspace/cesium-vector-tiles"
-import { DEFAULT_VECTOR_OPTIONS } from "@workspace/cesium-vector-tiles/options"
-import { ImageryLayer } from "cesium"
+### `VectorTileLayer`: the whole style, editable
 
-const basemap = await createVectorBasemap({
-  styleUrl: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-  credit: "© OpenStreetMap contributors © CARTO",
-  sharpness: "auto", // 2× tiles on dense screens
+```ts
+const layer = await VectorTileLayer.fromStyle(styleUrlOrObject, {
+  transformRequest: (url, kind) => ({ url, headers: { Authorization: token } }),
+  labels: { maxLabels: 400 }, // or false
 })
-viewer.imageryLayers.add(new ImageryLayer(basemap), 0)
-// The level MapLibre would pick (labels aren't in the tiles, so this is safe).
-viewer.scene.globe.maximumScreenSpaceError = DEFAULT_VECTOR_OPTIONS.detail
-
-basemap.showLabels(sceneView(viewer.scene), true, DEFAULT_VECTOR_OPTIONS.labels)
-// later
-basemap.destroy()
+layer.addTo(viewer) // a Viewer, a CesiumWidget, or { scene, imageryLayers }
+layer.addTo(viewer, { index: 0 }) // under everything else
+layer.errorEvent.addEventListener((error) =>
+  console.warn(error.kind, error.message),
+)
 ```
 
-`createVectorBasemap` throws when the browser can't paint in workers or the
-style can't load. Catch the error and fall back to raster tiles.
+`fromStyle` rejects with a `VectorTileError` when the browser can't paint in
+workers (`supportsVectorTiles()`) or the style can't load. Catch it and fall
+back to raster imagery.
 
-A working app with every option on a panel is in
-[`apps/vector-tiles-demo`](../../apps/vector-tiles-demo) (`pnpm demo`).
+Editing uses MapLibre's method names and semantics:
 
-### The view adapter
+| Method                                                                                   | Redraws                    |
+| ---------------------------------------------------------------------------------------- | -------------------------- |
+| `setPaintProperty(id, name, value)`, `setLayoutProperty(…)`                              | Tiles or labels, by layer  |
+| `setFilter(id, filter)`, `setLayerZoomRange(id, min, max)`                               | Tiles or labels, by layer  |
+| `setGlobalStateProperty(key, value)`                                                     | Only layers that read it   |
+| `await setStyle(urlOrObject, { baseUrl })`                                               | What changed; tiles reused |
+| `getStyle()`, `getLayer(id)`, `getPaintProperty(…)`, `getFilter(id)`, `getGlobalState()` | —                          |
 
-Labels need the view's zoom and bounds, through a `BasemapView`.
-`sceneView(scene)` makes one from plain Cesium. An app that has its own
-camera maths can supply its own instead, so labels agree with the rest of the
-app:
+- Edits made in the same task are drawn together, and a burst (a colour picker
+  being dragged) paints only the latest value.
+- Workers validate each edit first. An invalid one raises `errorEvent` (kind
+  `"style"`) and is dropped; the last good style stays.
+- Tiles repaint without the map going blank: a new imagery layer goes in above
+  the current one, and the old one is removed once the new tiles have loaded.
+  So `layer.imageryLayer` changes on each repaint; its appearance (`alpha`,
+  `splitDirection`, …) carries over.
+- Label-only edits refetch labels and leave tiles alone.
+
+Other members: `show`, `labels` (the `VectorTileLabels`), `imageryLayer`,
+`credit`, `stats`, `idle()` (resolves once edits reach the workers), `remove()`
+(take it off the map; `addTo` again later), `destroy()`.
+
+### The parts: `VectorTileImageryProvider` and `VectorTileLabels`
+
+For hosts that manage imagery layers themselves (OpenGeo does):
 
 ```ts
-const view: BasemapView = {
-  scene: viewer.scene,
-  zoom: () => zoomOf(viewer), // Web Mercator zoom in 256 px tiles
-  bounds: () => viewBounds(viewer), // [west, south, east, north] in degrees
-  onChange: (cb) => viewer.camera.changed.addEventListener(cb),
-  onMoveEnd: (cb) => viewer.camera.moveEnd.addEventListener(cb),
-}
+const provider = await VectorTileImageryProvider.fromStyle(styleUrl)
+viewer.imageryLayers.add(new ImageryLayer(provider), 0)
+const labels = new VectorTileLabels(viewer.scene, provider, {
+  lineLabels: false,
+})
+// later
+labels.destroy()
+provider.destroy() // Cesium doesn't destroy providers
 ```
 
-In OpenGeo, `geo-cesium/src/vector-basemap.ts` builds it from the `MapEngine`.
+A provider draws one fixed style. Cesium caches painted tiles per imagery
+layer, so live edits need `VectorTileLayer`, which swaps layers.
 
 ### Options
 
-Every option in `BasemapLabelOptions` can change live: call `showLabels` again
-with new values.
+`fromStyle` options (both classes):
+
+| Option             | Default                | Meaning                                                                                                                          |
+| ------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `transformRequest` | none                   | `(url, kind) => url \| { url, headers, credentials } \| undefined`, as in MapLibre. Kinds: `Style`, `Source`, `Tile`, `FontFace` |
+| `baseUrl`          | the page               | Resolves relative URLs in a style object                                                                                         |
+| `pixelRatio`       | `devicePixelRatio`     | Above 1, tiles are painted at 1024 px instead of 512                                                                             |
+| `credit`           | the source attribution | Attribution                                                                                                                      |
+| `fontFamily`       | none                   | `(fontName) => cssFamily`, e.g. `"Open Sans Bold"` → `'"Inter"'`. Load the web font yourself                                     |
+| `globalState`      | the style's `state`    | Initial `global-state` values                                                                                                    |
+| `workers`          | a shared pool          | A `VectorTilePool` to size it or supply the worker; see below                                                                    |
+| `maximumLevel`     | 22                     | Deepest imagery level                                                                                                            |
+| `labels`           | `true`                 | `VectorTileLayer` only: label options, or `false`                                                                                |
+
+`transformRequest` applies in full to `Style` and `Source` requests. `Tile`
+requests take its URL and headers (Cesium's `Resource` has no `credentials`),
+and `FontFace` requests take only its URL.
+
+Label options (`LabelOptions`), all live through `labels.setOptions(…)`:
 
 | Option              | Default | Meaning                                                               |
 | ------------------- | ------- | --------------------------------------------------------------------- |
@@ -85,53 +144,102 @@ with new values.
 | `maxLabels`         | 600     | Most labels on screen                                                 |
 | `lineLabels`        | `true`  | Street and river names                                                |
 
+### Sharpness
+
+Set `scene.globe.maximumScreenSpaceError = MAPLIBRE_SCREEN_SPACE_ERROR` (√½).
+Cesium then picks the tile level MapLibre would for 512 px tiles. Cesium's
+default (2) draws tiles up to 4× their design size, which blurs line work.
+Labels aren't in the tiles, so they keep their size either way.
+
+### Fonts
+
+Labels are drawn by the browser, not from the style's SDF glyph PBFs.
+
+- Fonts the style lists in [`font-faces`](https://maplibre.org/maplibre-style-spec/font-faces/)
+  are loaded as web fonts, in the page and in the workers (which measure text).
+  Faces with a `unicode-range` are added, and the browser fetches the ranges it
+  needs.
+- Other names (`"Open Sans Semibold Italic"`) map to CSS by splitting off
+  weight and style words: `600 italic "Open Sans", system-ui, sans-serif`.
+- `fontFamily` maps names to families you load yourself, e.g. with
+  [Fontsource](https://fontsource.org/):
+
+  ```ts
+  import "@fontsource/montserrat/500.css"
+  fontFamily: (name) => (name.startsWith("Montserrat") ? '"Montserrat"' : undefined)
+  ```
+
+  Workers can't see page fonts, so they measure such text with a fallback, and
+  line labels may be spaced slightly off. `font-faces` don't have this problem.
+
+### Workers
+
+Every layer shares one pool by default (cores − 1, at most 4 workers), and
+decoded tiles are shared by layers reading the same source. Pass your own:
+
+```ts
+const workers = new VectorTilePool({
+  workers: 2,
+  // When the bundled worker URL can't be used (strict CSP, a CDN):
+  createWorker: () =>
+    new Worker("/assets/vector-tiles-worker.js", { type: "module" }),
+})
+await VectorTileLayer.fromStyle(style, { workers })
+```
+
+The default worker is `new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })`.
+Vite, webpack 5, esbuild and Rollup emit it.
+
 ## Entries
 
-| Entry         | Contents                                                                                   | Load                                            |
-| ------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `.`           | `createVectorBasemap`, types                                                               | Lazily: brings in the provider, labels and pool |
-| `./options`   | Option types and `DEFAULT_VECTOR_OPTIONS`                                                  | At startup                                      |
-| `./declutter` | `CollisionGrid`, `RepeatGuard`, `ThrottledPass`, `makeHorizonTest`, for other label layers | At startup                                      |
-| `./core`      | Engine-free decoding, styling, painting and the worker pool                                | For wrapping another engine                     |
+| Entry         | Contents                                                                                    | Load                              |
+| ------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
+| `.`           | `VectorTileLayer`, `VectorTileImageryProvider`, `VectorTileLabels`, `VectorTilePool`, types | Lazily: brings in the vector code |
+| `./options`   | `LabelOptions`, `DEFAULT_LABEL_OPTIONS`, `MAPLIBRE_SCREEN_SPACE_ERROR`                      | At startup                        |
+| `./declutter` | `CollisionGrid`, `RepeatGuard`, `ThrottledPass`, `makeHorizonTest`, for other label layers  | At startup                        |
+| `./core`      | Engine-free loading, styling, painting and the worker pool                                  | For wrapping another engine       |
 
 `src/core/` must not import Cesium (Fallow rule
 `vector-tiles-core-is-engine-free`). It contains:
 
+- `load.ts`, `request.ts`: style and TileJSON loading, `transformRequest`.
 - `mvt.ts`: a lazy, flat MVT decoder modelled on `ol/format/MVT`.
-- `style.ts`: compiles a style with MapLibre's style-spec. This runs only in
+- `style.ts`: compiles a style with MapLibre's style-spec. Runs only in
   workers.
-- `render.ts`: the painter.
-- `labels.ts` and `line-labels.ts`: label candidates.
-- `pool.ts` and `worker.ts`: the worker pool and the worker.
+- `style-change.ts`: what an edit invalidates (tiles, labels, source), worked
+  out on the main thread without the style-spec library.
+- `render.ts`: the painter. `labels.ts`, `line-labels.ts`: label candidates.
+  `fonts.ts`: font names to CSS.
+- `pool.ts`, `worker.ts`: the worker pool and the worker.
+
+The Cesium side: `style-runtime.ts` (one style in the pool: fetching,
+painting, edits), `imagery-provider.ts`, `vector-tile-labels.ts`,
+`vector-tile-layer.ts`, and `scene-view.ts` (zoom, bounds and focus from a
+scene).
 
 ## Limits
 
-- One vector source per style.
-- No sprites or POI icons yet. Labels use the system UI font, not the style's
-  glyph fonts.
-- Fill patterns, `fill-extrusion`, `heatmap`, `hillshade` and `raster` layers
-  are skipped.
-- Labels lie in screen space. In 3D they don't follow the terrain under them.
+- One vector source per style. Layers of other sources are skipped.
+- No sprites or POI icons. Fill patterns, `circle`, `fill-extrusion`,
+  `heatmap`, `hillshade` and `raster` layers are skipped. Each skipped layer is
+  reported once on `errorEvent` (kind `"unsupported"`).
+- No feature picking yet: `pickFeatures` returns nothing.
+- 3D works, but is tuned for 2D: labels sit at height 0 (shown through
+  terrain), and a tilted view reads label tiles at one zoom.
 
 ## Tests
 
 `pnpm test:vector-tiles` (Node's test runner on the TypeScript sources)
 covers:
 
-- decoding, style compiling and tile maths;
-- label extraction and line anchors;
-- line glyph placement, the collision grid and the repeat guard;
-- tile cover of a view.
+- decoding, style compiling (global state, visibility expressions, other
+  sources), and tile maths;
+- style loading, `transformRequest`, fonts;
+- what edits invalidate;
+- label extraction, line anchors, glyph placement, the collision grid and the
+  repeat guard;
+- tile cover of a view, flat and tilted.
 
-## Before publishing
-
-- **Build**: compile to JavaScript and `.d.ts`. Workspace packages ship raw
-  TypeScript. Keep the worker as `new URL("./worker.js", import.meta.url)`, so
-  bundlers (Vite, webpack 5, esbuild, Rollup) emit it.
-- **Name and metadata**: pick a name and add a license, repository and
-  `files`.
-- **Pitched 3D labels**: labels are sparse in a steeply pitched 3D view.
-  Tiles are picked nearest the centre of the view's bounds, which is far from
-  the camera.
-- **Fonts and icons**: support style fonts and sprites.
-- **Example**: move `apps/vector-tiles-demo` along as `examples/demo`.
+Map behaviour (repaints without blank frames, edit batching, label timing) is
+checked in the demo, [`apps/vector-tiles-demo`](../../apps/vector-tiles-demo)
+(`pnpm demo`), which has every option and a style editor on a panel.
