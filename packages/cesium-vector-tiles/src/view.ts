@@ -7,9 +7,9 @@ import type { Scene } from "cesium"
 export type LonLatBounds = [number, number, number, number]
 
 /**
- * What basemap labels need to know about the map view. The host supplies it,
- * because zoom levels and view bounds across 2D, Columbus view and 3D are its
- * own camera maths; labels must agree with them.
+ * What labels need to know about the map view: `sceneView` derives it from a
+ * Cesium scene. Kept as a seam so camera maths (tile cover, heights) can
+ * change in one place.
  */
 export interface BasemapView {
   readonly scene: Scene
@@ -20,6 +20,11 @@ export interface BasemapView {
   zoom(): number | undefined
   /** The area on screen, or null when there is none. */
   bounds(): LonLatBounds | null
+  /**
+   * Where label tiles centre, nearest first: the ground near the camera in a
+   * tilted view; undefined for the centre of `bounds()`.
+   */
+  focus(): { lon: number; lat: number } | undefined
   /** Calls back on every camera change; returns an unsubscribe function. */
   onChange(callback: () => void): () => void
   /** Calls back when the camera stops; returns an unsubscribe function. */

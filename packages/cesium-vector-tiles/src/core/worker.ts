@@ -1,23 +1,34 @@
 /**
  * Tile worker: keeps decoded source tiles in a small LRU cache, paints display
  * tiles from them into an OffscreenCanvas (handing back ImageBitmaps) and
- * resolves their label candidates.
+ * resolves their label candidates. One worker serves every style in its pool;
+ * decoded tiles are shared by the styles reading the same source.
  */
+import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec"
+import { loadFontFaces } from "./fonts.ts"
 import { extractLabels, type MeasureText } from "./labels.ts"
 import { type DecodedTile, decodeTile } from "./mvt.ts"
 import { paintTile } from "./render.ts"
 import { type CompiledStyle, compileStyle } from "./style.ts"
-import type { WorkerReply, WorkerRequest } from "./types.ts"
+import type { StyleSetup, WorkerReply, WorkerRequest } from "./types.ts"
 
 interface WorkerScope {
   postMessage(message: WorkerReply, transfer?: Transferable[]): void
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null
+  fonts?: { add(font: FontFace): void }
 }
 const scope = self as unknown as WorkerScope
 
-let style: CompiledStyle | undefined
-let tileSize = 512
-let flipY = false
+interface StyleEntry {
+  compiled: CompiledStyle
+  /** Global state; compiled expressions read it, so it's changed in place. */
+  state: Record<string, unknown>
+  faces: StyleSetup["faces"]
+  /** Resolves once the style's web fonts have loaded, for measuring text. */
+  fonts: Promise<void>
+}
+
+const styles = new Map<number, StyleEntry>()
 let cacheSize = 48
 let canvas: OffscreenCanvas | undefined
 let ctx: OffscreenCanvasRenderingContext2D | null = null
@@ -56,9 +67,55 @@ const measure: MeasureText = (font, text) => {
   return width
 }
 
+/** Replaces `target`'s keys with `values`', keeping the object. */
+function replaceState(
+  target: Record<string, unknown>,
+  values: Record<string, unknown>,
+): void {
+  for (const key of Object.keys(target))
+    if (!(key in values)) delete target[key]
+  Object.assign(target, values)
+}
+
+function setStyle(
+  request: Extract<WorkerRequest, { type: "style" }>,
+): Extract<WorkerReply, { type: "styled" }> {
+  const errors = validateStyleMin(request.document).map((e) => e.message)
+  const reply = {
+    type: "styled",
+    style: request.style,
+    seq: request.seq,
+  } as const
+  if (errors.length) return { ...reply, errors, skipped: [], stateRefs: {} }
+  const previous = styles.get(request.style)
+  const state = previous?.state ?? {}
+  replaceState(state, request.state)
+  const setup: StyleSetup = request
+  const compiled = compileStyle(setup.document, {
+    source: setup.source,
+    state,
+    fonts: setup.fonts,
+  })
+  const fonts =
+    previous && sameFaces(previous, setup)
+      ? previous.fonts
+      : loadFontFaces(scope.fonts, setup.faces).then(() => widths.clear())
+  styles.set(request.style, { compiled, state, fonts, faces: setup.faces })
+  return {
+    ...reply,
+    errors: [],
+    skipped: compiled.skipped,
+    stateRefs: compiled.stateRefs,
+  }
+}
+
+function sameFaces(entry: StyleEntry, setup: StyleSetup): boolean {
+  return JSON.stringify(entry.faces) === JSON.stringify(setup.faces)
+}
+
 function cached(id: number, key: string): DecodedTile | undefined {
   const tile = tiles.get(key)
-  if (!tile || !style) {
+  if (!tile) {
     scope.postMessage({ type: "missing", id, evicted: takeEvicted() })
     return undefined
   }
@@ -66,19 +123,27 @@ function cached(id: number, key: string): DecodedTile | undefined {
   return tile
 }
 
+function styleOf(style: number): StyleEntry {
+  const entry = styles.get(style)
+  if (!entry) throw new Error(`Unknown style ${style}`)
+  return entry
+}
+
 function render(request: Extract<WorkerRequest, { type: "render" }>) {
+  const { compiled } = styleOf(request.style)
   const tile = cached(request.id, request.key)
-  if (!tile || !style) return
-  if (!canvas || canvas.width !== tileSize) {
-    canvas = new OffscreenCanvas(tileSize, tileSize)
+  if (!tile) return
+  const size = request.tileSize
+  if (!canvas || canvas.width !== size) {
+    canvas = new OffscreenCanvas(size, size)
     ctx = canvas.getContext("2d")
   }
   if (!ctx) throw new Error("2D canvas is not available in this worker")
   const started = performance.now()
-  ctx.setTransform(1, 0, 0, flipY ? -1 : 1, 0, flipY ? tileSize : 0)
-  ctx.clearRect(0, 0, tileSize, tileSize)
-  const { features } = paintTile(ctx, style, tile, {
-    size: tileSize,
+  ctx.setTransform(1, 0, 0, request.flipY ? -1 : 1, 0, request.flipY ? size : 0)
+  ctx.clearRect(0, 0, size, size)
+  const { features } = paintTile(ctx, compiled, tile, {
+    size,
     zoom: request.tile.z,
     window: request.window,
   })
@@ -96,14 +161,17 @@ function render(request: Extract<WorkerRequest, { type: "render" }>) {
   )
 }
 
-function labels(request: Extract<WorkerRequest, { type: "labels" }>) {
+async function labels(request: Extract<WorkerRequest, { type: "labels" }>) {
+  const entry = styleOf(request.style)
+  // Measure with the style's web fonts, not their fallbacks.
+  await entry.fonts
   const tile = cached(request.id, request.key)
-  if (!tile || !style) return
+  if (!tile) return
   scope.postMessage({
     type: "labels",
     id: request.id,
     labels: extractLabels(
-      style.symbols,
+      entry.compiled.symbols,
       tile,
       request.tile,
       request.zoom,
@@ -113,30 +181,44 @@ function labels(request: Extract<WorkerRequest, { type: "labels" }>) {
   })
 }
 
+function fail(id: number, error: unknown) {
+  scope.postMessage({
+    type: "failed",
+    id,
+    message: error instanceof Error ? error.message : String(error),
+    evicted: takeEvicted(),
+  })
+}
+
 scope.onmessage = ({ data }) => {
-  if (data.type === "init") {
-    style = compileStyle(data.style)
-    tileSize = data.tileSize
-    flipY = data.flipY
-    cacheSize = data.cacheSize
-    tiles.clear()
-    if (style.skipped.length)
-      scope.postMessage({ type: "skipped", layers: style.skipped })
-    return
-  }
-  if (data.type === "load") {
-    if (style) remember(data.key, decodeTile(data.data, style.sourceLayers))
-    return
-  }
-  try {
-    if (data.type === "render") render(data)
-    else labels(data)
-  } catch (error) {
-    scope.postMessage({
-      type: "failed",
-      id: data.id,
-      message: error instanceof Error ? error.message : String(error),
-      evicted: takeEvicted(),
-    })
+  switch (data.type) {
+    case "config":
+      cacheSize = data.cacheSize
+      return
+    case "style":
+      scope.postMessage(setStyle(data))
+      return
+    case "state": {
+      const entry = styles.get(data.style)
+      if (entry) replaceState(entry.state, data.state)
+      return
+    }
+    case "drop":
+      styles.delete(data.style)
+      return
+    case "load":
+      // Every layer is indexed (cheaply): styles sharing the worker may read
+      // different source layers, and edits may add one.
+      remember(data.key, decodeTile(data.data))
+      return
+    case "render":
+      try {
+        render(data)
+      } catch (error) {
+        fail(data.id, error)
+      }
+      return
+    case "labels":
+      labels(data).catch((error: unknown) => fail(data.id, error))
   }
 }

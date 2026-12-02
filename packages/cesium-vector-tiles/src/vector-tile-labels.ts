@@ -29,14 +29,25 @@ import {
   perpendicular,
 } from "./line-label-glyphs.ts"
 import { placeAlongLine, type ScreenPoint } from "./line-placement.ts"
-import { type BasemapLabelOptions, DEFAULT_VECTOR_OPTIONS } from "./options.ts"
+import { DEFAULT_LABEL_OPTIONS, type LabelOptions } from "./options.ts"
+import { sceneView } from "./scene-view.ts"
 import type { BasemapView, LonLatBounds } from "./view.ts"
 
-/** Label candidates of one source tile at a camera zoom (MapLibre zoom). */
-export type LabelSource = (
-  tile: TileId,
-  zoom: number,
-) => Promise<LabelCandidate[]> | undefined
+/**
+ * Where labels come from: a `VectorTileImageryProvider` is one. Labels of one
+ * source tile at a camera zoom (MapLibre zoom, fractional).
+ */
+export interface LabelSource {
+  /** The vector source's maximum zoom; labels deeper in come from it. */
+  readonly sourceMaxZoom: number
+  /** Resolves once the fonts labels use are loaded; none show before. */
+  readonly labelsReady?: Promise<void>
+  /** `undefined` when busy: the tile is asked for again on a later refresh. */
+  requestLabels(
+    tile: TileId,
+    zoom: number,
+  ): Promise<LabelCandidate[]> | undefined
+}
 
 /** Source tiles read for a view without margin (a tilted 3D view spans many). */
 const BASE_TILES = 24
@@ -233,6 +244,7 @@ export function tilesInView(
   bounds: LonLatBounds,
   z: number,
   maxTiles = BASE_TILES,
+  focus?: { lon: number; lat: number },
 ): TileId[] {
   const [west, south, east0, north] = bounds
   const east = east0 < west ? east0 + 360 : east0
@@ -248,8 +260,10 @@ export function tilesInView(
   const x1 = tx(east)
   const y0 = ty(north)
   const y1 = ty(south)
-  const cx = (x0 + x1) / 2
-  const cy = (y0 + y1) / 2
+  // Nearest the focus first, else nearest the centre (x unwrapped like x0).
+  const fx = focus && tx(focus.lon < west ? focus.lon + 360 : focus.lon)
+  const cx = fx !== undefined ? Math.min(x1, Math.max(x0, fx)) : (x0 + x1) / 2
+  const cy = focus ? ty(focus.lat) : (y0 + y1) / 2
   // Only a window around the centre can make the cut, so a whole-world view
   // never enumerates millions of tiles.
   const reach = Math.ceil(Math.sqrt(maxTiles))
@@ -271,18 +285,22 @@ export function tilesInView(
 }
 
 /**
- * The basemap's place names, as screen-space Cesium labels, and its road and
- * river names, as glyphs laid along their lines: crisp at any tile scale,
- * never cut at tile edges. Candidates come from the vector tiles in view and
- * a margin around it (cached per tile and zoom step; fetched while the camera
- * moves, throttled, or when it stops, per the options); a throttled collision pass
- * picks winners in MapLibre's order: higher style layers first, then
- * `symbol-sort-key`, then feature order. Labels draw beneath data layers.
+ * A vector style's labels in a Cesium scene: place names as screen-space
+ * labels, road and river names as glyphs laid along their lines. Crisp at any
+ * tile scale, never cut at tile edges. Candidates come from the vector tiles
+ * in view and a margin around it (cached per tile and zoom step; fetched
+ * while the camera moves, throttled, or when it stops, per the options); a
+ * throttled collision pass picks winners in MapLibre's order: higher style
+ * layers first, then `symbol-sort-key`, then feature order. Labels draw
+ * beneath the scene's other primitives.
+ *
+ * ```ts
+ * const labels = new VectorTileLabels(viewer.scene, provider)
+ * ```
  */
-export class BasemapLabels {
+export class VectorTileLabels {
   private readonly view: BasemapView
   private readonly source: LabelSource
-  private readonly maxZoom: number
   private readonly collection: LabelCollection
   private readonly live = new Map<string, Label>()
   private readonly glyphs: LineLabelGlyphs
@@ -290,7 +308,13 @@ export class BasemapLabels {
   private visible = false
   private request = 0
   private applied = 0
-  private options: BasemapLabelOptions
+  /** Refreshes older than this were for a previous style: dropped. */
+  private current = 0
+  /** Live labels show a previous style: replace them all on the next pass. */
+  private restyle = false
+  /** The source's fonts have loaded. */
+  private ready: boolean
+  private settings: LabelOptions
   /** Candidates per source tile and zoom step, converted once. */
   private readonly cache = new Map<string, Promise<Placed[]>>()
   private readonly placement: ThrottledPass
@@ -300,24 +324,28 @@ export class BasemapLabels {
   private destroyed = false
 
   constructor(
-    view: BasemapView,
+    scene: Scene,
     source: LabelSource,
-    maxZoom: number,
-    options: BasemapLabelOptions = DEFAULT_VECTOR_OPTIONS.labels,
+    options: Partial<LabelOptions> = {},
   ) {
+    const view = sceneView(scene)
     this.view = view
     this.source = source
-    this.maxZoom = maxZoom
-    this.options = options
+    this.settings = { ...DEFAULT_LABEL_OPTIONS, ...options }
+    this.ready = !source.labelsReady
+    // Cesium caches glyphs by font: draw none in a fallback font first.
+    source.labelsReady?.then(() => {
+      this.ready = true
+      void this.refresh()
+    })
     this.placement = new ThrottledPass(
       () => this.pass(),
-      options.placementInterval,
+      this.settings.placementInterval,
     )
     this.fetching = new ThrottledPass(
       () => void this.refresh(),
-      options.updateInterval,
+      this.settings.updateInterval,
     )
-    const { scene } = view
     this.collection = new LabelCollection({ scene })
     this.collection.show = false
     scene.primitives.add(this.collection)
@@ -326,48 +354,77 @@ export class BasemapLabels {
     this.glyphs = new LineLabelGlyphs(scene)
     this.offCamera = view.onChange(() => this.schedule())
     this.offMoveEnd = view.onMoveEnd(() => void this.refresh())
+    this.show = true
   }
 
-  setVisible(visible: boolean): void {
-    if (this.visible === visible) return
-    this.visible = visible
-    this.collection.show = visible
-    this.glyphs.show = visible
-    if (visible) void this.refresh()
+  /** Whether the labels are drawn. Hidden labels don't fetch or place. */
+  get show(): boolean {
+    return this.visible
+  }
+
+  set show(show: boolean) {
+    if (this.destroyed || this.visible === show) return
+    this.visible = show
+    this.collection.show = show
+    this.glyphs.show = show
+    if (show) void this.refresh()
     this.view.scene.requestRender()
   }
 
-  /** Applies new options; takes effect on the next pass. */
-  configure(options: BasemapLabelOptions): void {
-    const previous = this.options
-    this.options = options
-    this.placement.interval = options.placementInterval
-    this.fetching.interval = options.updateInterval
+  /** The options in use. */
+  get options(): Readonly<LabelOptions> {
+    return this.settings
+  }
+
+  /** Changes some options; the rest keep their values. Applies at once. */
+  setOptions(options: Partial<LabelOptions>): void {
+    const previous = this.settings
+    this.settings = { ...previous, ...options }
+    this.placement.interval = this.settings.placementInterval
+    this.fetching.interval = this.settings.updateInterval
     if (!this.visible) return
-    if (options.preloadMargin !== previous.preloadMargin) void this.refresh()
+    if (this.settings.preloadMargin !== previous.preloadMargin)
+      void this.refresh()
     else this.placement.run()
+  }
+
+  /**
+   * Drops every cached label and fetches them again, e.g. after the style
+   * changed. The current labels stay until their replacements are placed.
+   */
+  invalidate(): void {
+    if (this.destroyed) return
+    this.cache.clear()
+    this.current = this.request + 1
+    this.restyle = true
+    void this.refresh()
   }
 
   /** Fetches candidates for the view and its margin, then places them. */
   async refresh(): Promise<void> {
-    if (this.destroyed || !this.visible) return
+    if (this.destroyed || !this.visible || !this.ready) return
     const appZoom = this.view.zoom()
     const bounds = this.view.bounds()
     if (appZoom === undefined || !bounds) return
-    // The app's zoom counts 256 px tiles; MapLibre styles count 512 px ones.
+    // The view's zoom counts 256 px tiles; MapLibre styles count 512 px ones.
     const zoom = Math.round((appZoom - 1) / ZOOM_STEP) * ZOOM_STEP
-    const z = Math.max(0, Math.min(this.maxZoom, Math.floor(zoom)))
-    const margin = this.options.preloadMargin
+    const z = Math.max(0, Math.min(this.source.sourceMaxZoom, Math.floor(zoom)))
+    const margin = this.settings.preloadMargin
     const maxTiles = Math.min(
       MAX_TILES,
       Math.ceil(BASE_TILES * (1 + 2 * margin) ** 2),
     )
-    const tiles = tilesInView(grow(bounds, margin), z, maxTiles)
+    const tiles = tilesInView(
+      grow(bounds, margin),
+      z,
+      maxTiles,
+      this.view.focus(),
+    )
     const token = ++this.request
     const lists = await Promise.all(tiles.map((t) => this.tileLabels(t, zoom)))
     // Apply unless a newer refresh already has. Waiting for the newest one
     // would show nothing while a pan outruns the workers.
-    if (this.destroyed || token < this.applied) return
+    if (this.destroyed || token < this.applied || token < this.current) return
     this.applied = token
     // Ties across tiles keep tile order: nearest the view's centre first.
     const rank = new Map(tiles.map((tile, i) => [tileKey(tile), i]))
@@ -394,7 +451,7 @@ export class BasemapLabels {
       this.cache.set(key, cached)
       return cached
     }
-    const pending = this.source(tile, zoom)
+    const pending = this.source.requestLabels(tile, zoom)
     // The workers are busy: no labels from this tile until the next refresh.
     if (!pending) return Promise.resolve([])
     const placed = pending.then(
@@ -417,7 +474,7 @@ export class BasemapLabels {
   private schedule(): void {
     if (this.destroyed || !this.visible) return
     this.placement.schedule()
-    if (this.options.updateWhileMoving) this.fetching.schedule()
+    if (this.settings.updateWhileMoving) this.fetching.schedule()
   }
 
   /** Picks the labels that fit on screen right now, and reconciles. */
@@ -443,12 +500,18 @@ export class BasemapLabels {
       lines: new Map(),
     }
     const { points: winners, lines } = state
-    const { maxLabels, lineLabels } = this.options
+    const { maxLabels, lineLabels } = this.settings
     for (const c of this.candidates) {
       if (winners.size + lines.size >= maxLabels) break
       if ((c.line && !lineLabels) || hidden?.(c.position)) continue
       if (winners.has(c.key) || lines.has(c.key)) continue
       placeCandidate(c, state)
+    }
+    if (this.restyle && this.applied >= this.current) {
+      // Labels are keyed by text and place, not look: rebuild them all.
+      this.restyle = false
+      this.reconcile(new Map())
+      this.glyphs.reconcile(new Map())
     }
     this.reconcile(winners)
     this.glyphs.reconcile(lines)
@@ -492,6 +555,11 @@ export class BasemapLabels {
     }
   }
 
+  isDestroyed(): boolean {
+    return this.destroyed
+  }
+
+  /** Removes the labels from the scene. Not usable afterwards. */
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true

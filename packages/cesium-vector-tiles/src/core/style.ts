@@ -7,13 +7,16 @@
  * Worker-only: the style-spec library must stay out of the main bundle.
  */
 import {
+  createVisibilityExpression,
   expression,
   featureFilter,
   type LayerSpecification,
   latest,
   type StylePropertySpecification,
 } from "@maplibre/maplibre-gl-style-spec"
+import { cssFont, type FontTable } from "./fonts.ts"
 import type { PropertyValue } from "./mvt.ts"
+import { initialState } from "./style-change.ts"
 import type { VectorStyle } from "./types.ts"
 
 /** A feature as style expressions see it. */
@@ -30,6 +33,9 @@ export interface StyleProperty {
   value(zoom: number, feature?: StyleFeature): unknown
 }
 
+/** Global state keys and which kind of layer reads them. */
+export type StateRefs = Record<string, { tiles: boolean; labels: boolean }>
+
 export type PaintLayerType = "background" | "fill" | "line"
 
 export interface CompiledLayer {
@@ -39,6 +45,8 @@ export interface CompiledLayer {
   minZoom: number
   maxZoom: number
   filter(zoom: number, feature: StyleFeature): boolean
+  /** False while a `visibility` expression evaluates to "none". */
+  visible(): boolean
   paint: Record<string, StyleProperty>
   layout: Record<string, StyleProperty>
   /** `fill-outline-color` was set; MapLibre only draws an outline then. */
@@ -56,6 +64,10 @@ export interface CompiledSymbolLayer {
   /** "point", or "line" for names along roads and rivers. */
   placement: string
   filter(zoom: number, feature: StyleFeature): boolean
+  /** False while a `visibility` expression evaluates to "none". */
+  visible(): boolean
+  /** CSS font shorthand for a `text-font` stack at `size` CSS pixels. */
+  font(stack: readonly string[], size: number): string
   layout: Record<string, StyleProperty>
   paint: Record<string, StyleProperty>
 }
@@ -67,6 +79,40 @@ export interface CompiledStyle {
   sourceLayers: Set<string>
   /** Layers this renderer skipped, with the reason. */
   skipped: { id: string; reason: string }[]
+  /** Global state keys the style reads, by kind of layer. */
+  stateRefs: StateRefs
+}
+
+export interface CompileOptions {
+  /** The vector source's id; layers of other sources are skipped. */
+  source?: string
+  /**
+   * Values for `global-state` expressions. Expressions keep a reference, so
+   * changing a key in place changes what they evaluate to.
+   */
+  state?: Record<string, unknown>
+  /** Font names mapped to CSS families. */
+  fonts?: FontTable
+}
+
+/** Collects the global state keys each compiled expression reads. */
+class Context {
+  readonly state: Record<string, unknown>
+  refs = new Set<string>()
+
+  constructor(state: Record<string, unknown>) {
+    this.state = state
+  }
+
+  track(refs: Iterable<string> | undefined): void {
+    for (const key of refs ?? []) this.refs.add(key)
+  }
+
+  take(): Set<string> {
+    const refs = this.refs
+    this.refs = new Set()
+    return refs
+  }
 }
 
 const PAINT: Record<PaintLayerType, readonly string[]> = {
@@ -119,6 +165,7 @@ type SpecGroups = Record<
 >
 
 function compileProperty(
+  context: Context,
   layerType: string,
   group: "paint" | "layout",
   key: string,
@@ -131,7 +178,9 @@ function compileProperty(
     (raw ?? spec.default) as never,
     rootKey,
     spec,
+    context.state,
   )
+  context.track(compiled.globalStateRefs)
   return {
     featureFree: compiled.kind === "constant" || compiled.kind === "camera",
     value: (zoom, feature) =>
@@ -140,6 +189,7 @@ function compileProperty(
 }
 
 function compileGroup(
+  context: Context,
   layer: LayerSpecification,
   group: "paint" | "layout",
   keys: readonly string[],
@@ -150,6 +200,7 @@ function compileGroup(
   const out: Record<string, StyleProperty> = {}
   for (const key of keys)
     out[key] = compileProperty(
+      context,
       layer.type,
       group,
       key,
@@ -160,13 +211,34 @@ function compileGroup(
 }
 
 function compileFilter(
+  context: Context,
   layer: LayerSpecification,
   rootKey: string,
 ): CompiledLayer["filter"] | null {
   const spec = "filter" in layer ? layer.filter : undefined
-  const filter = featureFilter(spec, `${rootKey}.filter`)
+  const filter = featureFilter(spec, `${rootKey}.filter`, context.state)
+  context.track(filter.getGlobalStateRefs())
   if (filter.needGeometry) return null
   return (zoom, feature) => filter.filter({ zoom }, feature as never) as boolean
+}
+
+const ALWAYS = () => true
+
+/** Evaluates a `visibility` expression; literal "none" layers never compile. */
+function compileVisibility(
+  context: Context,
+  layer: LayerSpecification,
+  rootKey: string,
+): () => boolean {
+  const spec = layer.layout?.visibility
+  if (spec === undefined || spec === "visible") return ALWAYS
+  const visibility = createVisibilityExpression(
+    spec,
+    `${rootKey}.layout.visibility`,
+    context.state,
+  )
+  context.track(visibility.getGlobalStateRefs())
+  return () => visibility.evaluate() !== "none"
 }
 
 function sourceLayerOf(layer: LayerSpecification): string | undefined {
@@ -185,14 +257,16 @@ function isPaintLayer(
 
 /** A compiled symbol layer, or why it is left out. */
 function compileSymbol(
+  context: Context,
   layer: LayerSpecification & { type: "symbol" },
   index: number,
+  fonts: FontTable | undefined,
 ): CompiledSymbolLayer | { skip: string } {
   const sourceLayer = sourceLayerOf(layer)
   if (!sourceLayer || layer.layout?.["text-field"] === undefined)
     return { skip: "icon-only" }
   const rootKey = `layers[${index}]`
-  const filter = compileFilter(layer, rootKey)
+  const filter = compileFilter(context, layer, rootKey)
   if (!filter) return { skip: "geometry filters" }
   const placement = layer.layout?.["symbol-placement"]
   return {
@@ -203,12 +277,15 @@ function compileSymbol(
     maxZoom: layer.maxzoom ?? 24,
     placement: typeof placement === "string" ? placement : "point",
     filter,
-    layout: compileGroup(layer, "layout", SYMBOL_LAYOUT, rootKey),
-    paint: compileGroup(layer, "paint", SYMBOL_PAINT, rootKey),
+    visible: compileVisibility(context, layer, rootKey),
+    font: (stack, size) => cssFont(stack, size, fonts),
+    layout: compileGroup(context, layer, "layout", SYMBOL_LAYOUT, rootKey),
+    paint: compileGroup(context, layer, "paint", SYMBOL_PAINT, rootKey),
   }
 }
 
 function compilePaintLayer(
+  context: Context,
   layer: LayerSpecification & { type: PaintLayerType },
   index: number,
 ): CompiledLayer | { skip: string } {
@@ -216,7 +293,7 @@ function compilePaintLayer(
   const paintSpec = (layer.paint ?? {}) as Record<string, unknown>
   if ("background-pattern" in paintSpec || "fill-pattern" in paintSpec)
     return { skip: "patterns" }
-  const filter = compileFilter(layer, rootKey)
+  const filter = compileFilter(context, layer, rootKey)
   if (!filter) return { skip: "geometry filters" }
   return {
     id: layer.id,
@@ -225,23 +302,54 @@ function compilePaintLayer(
     minZoom: layer.minzoom ?? 0,
     maxZoom: layer.maxzoom ?? 24,
     filter,
-    paint: compileGroup(layer, "paint", PAINT[layer.type], rootKey),
-    layout: compileGroup(layer, "layout", LAYOUT[layer.type], rootKey),
+    visible: compileVisibility(context, layer, rootKey),
+    paint: compileGroup(context, layer, "paint", PAINT[layer.type], rootKey),
+    layout: compileGroup(context, layer, "layout", LAYOUT[layer.type], rootKey),
     outline: paintSpec["fill-outline-color"] !== undefined,
   }
 }
 
-export function compileStyle(style: VectorStyle): CompiledStyle {
+/** Marks the state keys a layer read as read by `kind` layers. */
+function addRefs(
+  refs: StateRefs,
+  keys: Set<string>,
+  kind: "tiles" | "labels",
+): void {
+  for (const key of keys) {
+    refs[key] ??= { tiles: false, labels: false }
+    refs[key][kind] = true
+  }
+}
+
+export function compileStyle(
+  style: VectorStyle,
+  options: CompileOptions = {},
+): CompiledStyle {
+  const context = new Context(options.state ?? initialState(style))
   const result: CompiledStyle = {
     layers: [],
     symbols: [],
     sourceLayers: new Set(),
     skipped: [],
+    stateRefs: {},
   }
   style.layers.forEach((layer, index) => {
     if (layer.layout?.visibility === "none") return
+    if (
+      options.source !== undefined &&
+      "source" in layer &&
+      layer.source !== options.source
+    ) {
+      const type = style.sources[layer.source]?.type ?? "missing"
+      result.skipped.push({
+        id: layer.id,
+        reason: `${type} source "${layer.source}"`,
+      })
+      return
+    }
+    context.take()
     if (layer.type === "symbol") {
-      const symbol = compileSymbol(layer, index)
+      const symbol = compileSymbol(context, layer, index, options.fonts)
       // Icon-only layers (POI dots) are expected: no warning.
       if ("skip" in symbol) {
         if (symbol.skip !== "icon-only")
@@ -250,19 +358,21 @@ export function compileStyle(style: VectorStyle): CompiledStyle {
       }
       result.symbols.push(symbol)
       result.sourceLayers.add(symbol.sourceLayer)
+      addRefs(result.stateRefs, context.take(), "labels")
       return
     }
     if (!isPaintLayer(layer)) {
       result.skipped.push({ id: layer.id, reason: `${layer.type} layers` })
       return
     }
-    const compiled = compilePaintLayer(layer, index)
+    const compiled = compilePaintLayer(context, layer, index)
     if ("skip" in compiled) {
       result.skipped.push({ id: layer.id, reason: compiled.skip })
       return
     }
     result.layers.push(compiled)
     if (compiled.sourceLayer) result.sourceLayers.add(compiled.sourceLayer)
+    addRefs(result.stateRefs, context.take(), "tiles")
   })
   return result
 }

@@ -1,10 +1,10 @@
 /**
- * Tuning for vector basemaps. Kept apart from the vector code, which loads
- * lazily, so the host can pass options without pulling it into startup.
+ * Label tuning, kept apart from the vector code (which a host should load
+ * lazily) so startup code can hold options without pulling it in.
  */
 
-/** How basemap labels follow the camera. All of it can change live. */
-export interface BasemapLabelOptions {
+/** How labels follow the camera. All of it can change live. */
+export interface LabelOptions {
   /** Fetch and place labels while the camera moves, not only when it stops. */
   updateWhileMoving: boolean
   /** Least ms between label fetches while moving. */
@@ -19,28 +19,18 @@ export interface BasemapLabelOptions {
   lineLabels: boolean
 }
 
-/** Painted tile size: by the screen's pixel ratio, or fixed. */
-export type VectorTileSharpness = "auto" | "standard" | "high"
-
-export interface VectorBasemapOptions {
-  /**
-   * Globe `maximumScreenSpaceError` (CSS px) while a vector basemap shows.
-   * √½ picks the tile level MapLibre would; larger loads coarser tiles.
-   */
-  detail: number
-  sharpness: VectorTileSharpness
-  labels: BasemapLabelOptions
+export const DEFAULT_LABEL_OPTIONS: Readonly<LabelOptions> = {
+  updateWhileMoving: true,
+  updateInterval: 250,
+  placementInterval: 120,
+  preloadMargin: 0.5,
+  maxLabels: 600,
+  lineLabels: true,
 }
 
-export const DEFAULT_VECTOR_OPTIONS: VectorBasemapOptions = {
-  detail: Math.SQRT1_2,
-  sharpness: "auto",
-  labels: {
-    updateWhileMoving: true,
-    updateInterval: 250,
-    placementInterval: 120,
-    preloadMargin: 0.5,
-    maxLabels: 600,
-    lineLabels: true,
-  },
-}
+/**
+ * Globe `maximumScreenSpaceError` (CSS px) at which Cesium picks the tile
+ * level MapLibre would for 512 px style tiles. Cesium's default (2) draws
+ * tiles up to 4× their design size, which blurs line work and labels.
+ */
+export const MAPLIBRE_SCREEN_SPACE_ERROR = Math.SQRT1_2

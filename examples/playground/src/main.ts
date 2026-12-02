@@ -1,22 +1,25 @@
 import "cesium/Build/Cesium/Widgets/widgets.css"
 import "./app.css"
 import {
-  createVectorBasemap,
-  sceneView,
-  type VectorBasemap,
+  type VectorStyle,
+  type VectorTileError,
+  VectorTileLayer,
 } from "@workspace/cesium-vector-tiles"
 import {
+  BoundingSphere,
+  Cartesian2,
   Cartesian3,
+  Cartographic,
   Math as CesiumMath,
   CesiumWidget,
   ImageryLayer,
-  type ImageryProvider,
   SceneMode,
   SplitDirection,
   UrlTemplateImageryProvider,
   WebMercatorProjection,
 } from "cesium"
 import GUI from "lil-gui"
+import { LANGUAGES, withLanguageState } from "./language.ts"
 import { installMotionResolution } from "./motion-resolution.ts"
 import {
   CREDIT,
@@ -32,6 +35,7 @@ import {
   type Settings,
   writeHash,
 } from "./settings.ts"
+import { StyleEditor } from "./style-editor.ts"
 
 const MODES = {
   "2D": SceneMode.SCENE2D,
@@ -71,7 +75,6 @@ if (scene.moon) scene.moon.show = false
 // FXAA softens line work and label edges.
 scene.postProcessStages.fxaa.enabled = false
 installMotionResolution(widget, () => settings.motionResolution)
-const view = sceneView(scene)
 // Cesium starts the swipe at the left edge; start in the middle.
 scene.splitPosition = 0.5
 
@@ -111,6 +114,42 @@ function morph(mode: Settings["mode"]): void {
   else scene.morphTo3D(0.8)
 }
 
+/** Web Mercator zoom at the centre of the view, as MapLibre counts it. */
+function mapLibreZoom(): number | undefined {
+  const { canvas, camera } = scene
+  const w = canvas.clientWidth
+  const h = canvas.clientHeight
+  const center = camera.pickEllipsoid(new Cartesian2(w / 2, h / 2))
+  if (!center || scene.mode === SceneMode.MORPHING) return undefined
+  const metersPerPixel = camera.getPixelSize(new BoundingSphere(center), w, h)
+  // 2D and Columbus view are drawn in Web Mercator meters already.
+  const scale =
+    scene.mode === SceneMode.SCENE3D
+      ? Math.cos(Cartographic.fromCartesian(center).latitude)
+      : 1
+  return Math.log2((156543.03392804097 * scale) / metersPerPixel) - 1
+}
+
+/** A tilted 3D view over London, to try labels with pitch. */
+function tiltedView(): void {
+  const look = () =>
+    scene.camera.setView({
+      destination: Cartesian3.fromDegrees(-0.1, 51.45, 3000),
+      orientation: { heading: 0, pitch: -0.6, roll: 0 },
+    })
+  settings.mode = "3D"
+  for (const c of gui.controllersRecursive()) c.updateDisplay()
+  if (scene.mode === SceneMode.SCENE3D) {
+    look()
+    return
+  }
+  const done = scene.morphComplete.addEventListener(() => {
+    done()
+    look()
+  })
+  scene.morphTo3D(0)
+}
+
 function flyTo([lon, lat, height]: [number, number, number]): void {
   scene.camera.flyTo({
     destination: Cartesian3.fromDegrees(lon, lat, height),
@@ -131,10 +170,10 @@ function showStatus(message: string, error = false): void {
   status.hidden = !message
 }
 
-let basemap: (ImageryProvider & VectorBasemap) | undefined
-let vectorLayer: ImageryLayer | undefined
+let layer: VectorTileLayer | undefined
 let rasterLayer: ImageryLayer | undefined
 let buildToken = 0
+let editor: StyleEditor | undefined
 
 function styleUrl(): string {
   return settings.style === "custom"
@@ -142,8 +181,33 @@ function styleUrl(): string {
     : (STYLES[settings.style] ?? STYLES.positron).styleUrl
 }
 
-/** (Re)builds the vector basemap: style and tile sharpness are fixed per provider. */
-async function rebuild(): Promise<void> {
+/**
+ * The style as an object: fetched here so the demo can make its label
+ * language a `global-state` value before handing it over.
+ */
+async function fetchStyle(url: string): Promise<VectorStyle> {
+  const response = await fetch(withCartoKey(url))
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+  return withLanguageState(await response.json(), settings.lang)
+}
+
+function labelOptions() {
+  const { labels: _show, ...options } = settings
+  return options
+}
+
+function onError(error: VectorTileError): void {
+  // Layers the renderer can't draw yet (icons, patterns) are expected.
+  if (error.kind === "unsupported") console.info(error.layerId, error.message)
+  else showStatus(error.message, true)
+}
+
+/**
+ * Loads the selected style. An existing layer switches style in place
+ * (`setStyle`: same source, decoded tiles reused, no blank frame); a new
+ * paint resolution needs a new layer.
+ */
+async function loadStyle(newLayer = false): Promise<void> {
   const url = styleUrl()
   if (!url) {
     showStatus("Enter a MapLibre style URL with one vector source.", true)
@@ -151,34 +215,55 @@ async function rebuild(): Promise<void> {
   }
   const token = ++buildToken
   showStatus("Loading style…")
-  let next: ImageryProvider & VectorBasemap
   try {
-    next = await createVectorBasemap({
-      styleUrl: url,
-      credit: settings.style === "custom" ? "" : CREDIT,
-      transformUrl: withCartoKey,
-      sharpness: settings.sharpness,
-    })
+    const style = await fetchStyle(url)
+    if (token !== buildToken) return
+    if (layer && !newLayer) await layer.setStyle(style, { baseUrl: url })
+    else await replaceLayer(style, url, token)
   } catch (error) {
     if (token === buildToken)
       showStatus(`Couldn't load the style: ${String(error)}`, true)
     return
   }
+  if (token !== buildToken) return
+  showStatus("")
+  editor?.attach(layer)
+  applyCompare()
+}
+
+async function replaceLayer(
+  style: VectorStyle,
+  url: string,
+  token: number,
+): Promise<void> {
+  const next = await VectorTileLayer.fromStyle(style, {
+    baseUrl: url,
+    credit: settings.style === "custom" ? undefined : CREDIT,
+    transformRequest: (resource) => withCartoKey(resource),
+    pixelRatio: settings.pixelRatio || undefined,
+    globalState: { lang: settings.lang },
+    labels: labelOptions(),
+  })
   if (token !== buildToken || widget.isDestroyed()) {
     next.destroy()
     return
   }
-  if (vectorLayer) scene.imageryLayers.remove(vectorLayer, true)
-  basemap?.destroy()
-  basemap = next
-  vectorLayer = scene.imageryLayers.addImageryProvider(next)
-  showStatus("")
+  next.errorEvent.addEventListener(onError)
+  next.addTo(widget)
+  layer?.destroy()
+  layer = next
   applyLabels()
-  applyCompare()
 }
 
 function applyLabels(): void {
-  basemap?.showLabels(view, settings.labels, settings)
+  const labels = layer?.labels
+  if (!labels) return
+  labels.show = settings.labels
+  labels.setOptions(labelOptions())
+}
+
+function applyLanguage(): void {
+  layer?.setGlobalStateProperty("lang", settings.lang)
 }
 
 function applyResolution(): void {
@@ -219,8 +304,10 @@ function applyCompare(): void {
     )
     scene.imageryLayers.add(rasterLayer, 0)
   }
-  if (vectorLayer)
-    vectorLayer.splitDirection = on ? SplitDirection.RIGHT : SplitDirection.NONE
+  if (layer?.imageryLayer)
+    layer.imageryLayer.splitDirection = on
+      ? SplitDirection.RIGHT
+      : SplitDirection.NONE
   divider.hidden = !on
   divider.style.left = `${scene.splitPosition * 100}%`
   scene.requestRender()
@@ -256,12 +343,12 @@ styleFolder
   .name("Style")
   .onChange(() => {
     customUrl.show(settings.style === "custom")
-    void rebuild()
+    void loadStyle()
   })
 const customUrl = styleFolder
   .add(settings, "customStyleUrl")
   .name("Style URL")
-  .onFinishChange(() => void rebuild())
+  .onFinishChange(() => void loadStyle())
   .show(settings.style === "custom")
 styleFolder
   .add(settings, "compare")
@@ -274,12 +361,16 @@ tileFolder
   .name("Screen-space error")
   .onChange(applyDetail)
 tileFolder
-  .add(settings, "sharpness", { Auto: "auto", "1×": "standard", "2×": "high" })
-  .name("Sharpness")
-  .onChange(() => void rebuild())
+  .add(settings, "pixelRatio", { Screen: 0, "1×": 1, "2×": 2 })
+  .name("Paint for")
+  .onChange(() => void loadStyle(true))
 
 const labelFolder = gui.addFolder("Labels")
 labelFolder.add(settings, "labels").name("Show").onChange(applyLabels)
+labelFolder
+  .add(settings, "lang", LANGUAGES)
+  .name("Language (global state)")
+  .onChange(applyLanguage)
 labelFolder
   .add(settings, "lineLabels")
   .name("Street & river names")
@@ -315,6 +406,7 @@ const places = Object.fromEntries(
 )
 const placeFolder = viewFolder.addFolder("Fly to").close()
 for (const name of Object.keys(places)) placeFolder.add(places, name)
+viewFolder.add({ tiltedView }, "tiltedView").name("Tilted 3D view")
 viewFolder
   .add(settings, "deviceResolution")
   .name("Device resolution")
@@ -345,7 +437,7 @@ gui
         morph(settings.mode)
         applyDetail()
         applyResolution()
-        void rebuild()
+        void loadStyle(true)
         saveHash()
       },
     },
@@ -355,16 +447,18 @@ gui
 
 // ── Stats ───────────────────────────────────────────────────────────────────
 
+editor = new StyleEditor(gui)
+
 const stats = element("stats")
 setInterval(() => {
-  const zoom = view.zoom()
-  const s = basemap?.stats
+  const zoom = mapLibreZoom()
+  const s = layer?.stats
   const lines = [`zoom ${zoom === undefined ? "–" : zoom.toFixed(2)}`]
-  if (s && s.rendered > 0)
+  if (s && s.tiles > 0)
     lines.push(
-      `${s.rendered} tiles painted`,
-      `${(s.paintMs / s.rendered).toFixed(1)} ms per tile`,
-      `${Math.round(s.features / s.rendered)} features per tile`,
+      `${s.tiles} tiles painted`,
+      `${(s.paintMs / s.tiles).toFixed(1)} ms per tile`,
+      `${Math.round(s.features / s.tiles)} features per tile`,
     )
   stats.textContent = lines.join("\n")
 }, 500)
@@ -372,16 +466,15 @@ setInterval(() => {
 scene.debugShowFramesPerSecond = settings.fps
 applyResolution()
 applyDetail()
-void rebuild()
+void loadStyle(true)
 
 // For poking at the scene from the browser console while developing.
 if (import.meta.env.DEV)
   Object.assign(globalThis, {
     demo: {
       widget,
-      view,
-      get basemap() {
-        return basemap
+      get layer() {
+        return layer
       },
     },
   })

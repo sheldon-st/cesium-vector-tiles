@@ -1,11 +1,11 @@
 import {
-  type BasemapLabelOptions,
-  DEFAULT_VECTOR_OPTIONS,
-  type VectorTileSharpness,
+  DEFAULT_LABEL_OPTIONS,
+  type LabelOptions,
+  MAPLIBRE_SCREEN_SPACE_ERROR,
 } from "@workspace/cesium-vector-tiles/options"
 
 /** Everything the panel controls. Kept in the URL hash, so views can be shared. */
-export interface Settings extends BasemapLabelOptions {
+export interface Settings extends LabelOptions {
   /** A key of STYLES, or "custom". */
   style: string
   customStyleUrl: string
@@ -14,8 +14,11 @@ export interface Settings extends BasemapLabelOptions {
   compare: boolean
   /** Globe maximumScreenSpaceError, CSS px. */
   detail: number
-  sharpness: VectorTileSharpness
+  /** Device pixels per CSS pixel tiles are painted for; 0 = the screen's. */
+  pixelRatio: number
   labels: boolean
+  /** Label language (a `global-state` value); "" for local names. */
+  lang: string
   /** Render at the device pixel ratio (sharp on 2× screens). */
   deviceResolution: boolean
   /** One device pixel per CSS pixel while the camera moves. */
@@ -30,10 +33,11 @@ export const DEFAULTS: Readonly<Settings> = {
   customStyleUrl: "",
   mode: "2D",
   compare: false,
-  detail: DEFAULT_VECTOR_OPTIONS.detail,
-  sharpness: DEFAULT_VECTOR_OPTIONS.sharpness,
+  detail: MAPLIBRE_SCREEN_SPACE_ERROR,
+  pixelRatio: 0,
   labels: true,
-  ...DEFAULT_VECTOR_OPTIONS.labels,
+  lang: "en",
+  ...DEFAULT_LABEL_OPTIONS,
   deviceResolution: true,
   motionResolution: true,
   oit: false,

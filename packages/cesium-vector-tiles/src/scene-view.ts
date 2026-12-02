@@ -86,6 +86,22 @@ function zoomOf(scene: Scene): number | undefined {
   )
 }
 
+/** Camera tilt from straight down past which labels favour the near ground. */
+const TILTED = CesiumMath.toRadians(20)
+
+/**
+ * Where label tiles should centre: in a tilted 3D or Columbus view, the
+ * ground three quarters down the canvas (near the camera, where labels are
+ * read first); otherwise undefined (the centre of the bounds).
+ */
+function focusOf(scene: Scene): { lon: number; lat: number } | undefined {
+  if (scene.mode === SceneMode.SCENE2D || scene.mode === SceneMode.MORPHING)
+    return undefined
+  if (scene.camera.pitch < -CesiumMath.PI_OVER_TWO + TILTED) return undefined
+  const { canvas } = scene
+  return pickDegrees(scene, canvas.clientWidth / 2, canvas.clientHeight * 0.75)
+}
+
 /** The view's bounds from points along the canvas edges. */
 function boundsOf(scene: Scene): LonLatBounds | null {
   const { canvas } = scene
@@ -139,8 +155,8 @@ function viewRectangle(scene: Scene): LonLatBounds {
 }
 
 /**
- * A `BasemapView` from a plain Cesium scene, for apps without camera maths of
- * their own. Zoom is the Web Mercator zoom at the centre of the canvas;
+ * How labels see a Cesium scene. Zoom is the Web Mercator zoom at the centre
+ * of the canvas;
  * changes are detected every rendered frame, so it doesn't depend on
  * `camera.percentageChanged`.
  */
@@ -149,6 +165,7 @@ export function sceneView(scene: Scene): BasemapView {
     scene,
     zoom: () => zoomOf(scene),
     bounds: () => boundsOf(scene),
+    focus: () => focusOf(scene),
     onChange(callback) {
       const last = new Matrix4()
       const removeRender = scene.postRender.addEventListener(() => {

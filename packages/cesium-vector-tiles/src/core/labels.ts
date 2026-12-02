@@ -80,52 +80,6 @@ export interface LineText {
 /** Width of `text` in CSS pixels when drawn in `font`. */
 export type MeasureText = (font: string, text: string) => number
 
-const WEIGHTS: Record<string, number> = {
-  thin: 100,
-  hairline: 100,
-  extralight: 200,
-  ultralight: 200,
-  light: 300,
-  regular: 400,
-  book: 400,
-  medium: 500,
-  semibold: 600,
-  demibold: 600,
-  bold: 700,
-  extrabold: 800,
-  black: 900,
-  heavy: 900,
-}
-
-/**
- * CSS font for a MapLibre font stack such as ["Montserrat SemiBold Italic",
- * "Open Sans Bold"]: weight and style from the first name, its family first,
- * then the stack's other families, then the system UI font.
- *
- * @internal Exported for tests.
- */
-export function cssFont(stack: readonly string[], size: number): string {
-  let weight = 400
-  let italic = false
-  const families: string[] = []
-  stack.forEach((name, index) => {
-    const words = name.split(/\s+/)
-    const kept: string[] = []
-    for (const word of words) {
-      const lower = word.toLowerCase()
-      if (lower === "italic" || lower === "oblique") {
-        if (index === 0) italic = true
-      } else if (lower in WEIGHTS) {
-        if (index === 0) weight = WEIGHTS[lower]
-      } else kept.push(word)
-    }
-    const family = kept.join(" ")
-    if (family && !families.includes(family)) families.push(family)
-  })
-  const list = [...families.map((f) => `"${f}"`), "system-ui", "sans-serif"]
-  return `${italic ? "italic " : ""}${weight} ${Math.round(size * 10) / 10}px ${list.join(", ")}`
-}
-
 function textOf(value: unknown): string {
   if (typeof value === "string") return value
   if (value && typeof value === "object" && "sections" in value) {
@@ -247,7 +201,7 @@ function resolveLook(
   const color = cssColor(get("text-color"), opacity)
   if (!text || !color) return null
   const stack = get("text-font")
-  const font = cssFont(
+  const font = layer.font(
     Array.isArray(stack) ? (stack as string[]) : ["Open Sans Regular"],
     size,
   )
@@ -400,7 +354,8 @@ export function extractLabels(
 ): LabelCandidate[] {
   const out: LabelCandidate[] = []
   for (const layer of symbols) {
-    if (zoom < layer.minZoom || zoom >= layer.maxZoom) continue
+    if (zoom < layer.minZoom || zoom >= layer.maxZoom || !layer.visible())
+      continue
     candidatesFor(layer, tile, tileId, zoom, measure, out)
   }
   return out

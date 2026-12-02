@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { cssFont, extractLabels } from "../src/core/labels.ts"
+import { cssFont } from "../src/core/fonts.ts"
+import { extractLabels } from "../src/core/labels.ts"
 import { decodeTile } from "../src/core/mvt.ts"
 import { compileStyle } from "../src/core/style.ts"
 import { encodeGeometry, encodeTile } from "./fixtures.mjs"

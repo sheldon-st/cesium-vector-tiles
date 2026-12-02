@@ -270,6 +270,7 @@ export function paintTile(
   let features = 0
   for (const layer of style.layers) {
     if (target.zoom < layer.minZoom || target.zoom >= layer.maxZoom) continue
+    if (!layer.visible()) continue
     if (layer.type === "background") {
       const get = resolver(layer, target.zoom)
       const color = cssColor(
