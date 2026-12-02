@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { extractLabels } from "../src/labels.ts"
-import { lineAnchors } from "../src/line-labels.ts"
-import { decodeTile } from "../src/mvt.ts"
-import { compileStyle } from "../src/style.ts"
+import { extractLabels } from "../src/core/labels.ts"
+import { lineAnchors } from "../src/core/line-labels.ts"
+import { decodeTile } from "../src/core/mvt.ts"
+import { compileStyle } from "../src/core/style.ts"
 import { encodeGeometry, encodeTile } from "./fixtures.mjs"
 
 // A straight line 1000 units long along x, then 1000 more along y.

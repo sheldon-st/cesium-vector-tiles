@@ -1,4 +1,10 @@
-/** Screen-space helpers shared by the label layers. */
+/**
+ * Screen-space helpers for label layers: a collision grid, a guard against
+ * repeating a name, a throttle for camera-driven passes and a horizon test.
+ * A light entry of its own, so hosts can use them without loading the vector
+ * basemap code.
+ */
+import { Cartesian3, type Ellipsoid } from "cesium"
 
 /** Cell size of the collision grid, px. */
 const CELL = 8
@@ -128,5 +134,33 @@ export class ThrottledPass {
   cancel(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+  }
+}
+
+/**
+ * Horizon culling against the ellipsoid (scaled-space test): true when the
+ * globe hides `point` from `camera`. Cesium's EllipsoidalOccluder does this
+ * but isn't part of its public typings.
+ */
+export function makeHorizonTest(
+  ellipsoid: Ellipsoid,
+  camera: Cartesian3,
+): (point: Cartesian3) => boolean {
+  const radii = ellipsoid.radii
+  const cv = new Cartesian3(
+    camera.x / radii.x,
+    camera.y / radii.y,
+    camera.z / radii.z,
+  )
+  const vh = Cartesian3.magnitudeSquared(cv) - 1
+  const vt = new Cartesian3()
+  return (point) => {
+    vt.x = point.x / radii.x - cv.x
+    vt.y = point.y / radii.y - cv.y
+    vt.z = point.z / radii.z - cv.z
+    const vtDotVc = -Cartesian3.dot(vt, cv)
+    return (
+      vtDotVc > vh && (vtDotVc * vtDotVc) / Cartesian3.magnitudeSquared(vt) > vh
+    )
   }
 }

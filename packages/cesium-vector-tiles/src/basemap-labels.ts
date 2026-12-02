@@ -1,10 +1,3 @@
-import type { LonLatBounds, MapEngine } from "@workspace/geo-core"
-import {
-  type LabelCandidate,
-  type TextAnchor,
-  type TileId,
-  tileKey,
-} from "@workspace/geo-vector-tiles"
 import {
   Cartesian2,
   Cartesian3,
@@ -18,22 +11,26 @@ import {
   VerticalOrigin,
 } from "cesium"
 import {
+  type LabelCandidate,
+  type TextAnchor,
+  type TileId,
+  tileKey,
+} from "./core/index.ts"
+import {
   type Box,
   CollisionGrid,
+  makeHorizonTest,
   RepeatGuard,
   ThrottledPass,
 } from "./declutter.ts"
-import { makeHorizonTest } from "./labels.ts"
 import {
   LineLabelGlyphs,
   type LineLabelPlacement,
   perpendicular,
 } from "./line-label-glyphs.ts"
 import { placeAlongLine, type ScreenPoint } from "./line-placement.ts"
-import {
-  type BasemapLabelOptions,
-  DEFAULT_VECTOR_OPTIONS,
-} from "./vector-options.ts"
+import { type BasemapLabelOptions, DEFAULT_VECTOR_OPTIONS } from "./options.ts"
+import type { BasemapView, LonLatBounds } from "./view.ts"
 
 /** Label candidates of one source tile at a camera zoom (MapLibre zoom). */
 export type LabelSource = (
@@ -267,7 +264,7 @@ export function tilesInView(
  * `symbol-sort-key`, then feature order. Labels draw beneath data layers.
  */
 export class BasemapLabels {
-  private readonly engine: MapEngine
+  private readonly view: BasemapView
   private readonly source: LabelSource
   private readonly maxZoom: number
   private readonly collection: LabelCollection
@@ -287,12 +284,12 @@ export class BasemapLabels {
   private destroyed = false
 
   constructor(
-    engine: MapEngine,
+    view: BasemapView,
     source: LabelSource,
     maxZoom: number,
     options: BasemapLabelOptions = DEFAULT_VECTOR_OPTIONS.labels,
   ) {
-    this.engine = engine
+    this.view = view
     this.source = source
     this.maxZoom = maxZoom
     this.options = options
@@ -304,15 +301,15 @@ export class BasemapLabels {
       () => void this.refresh(),
       options.updateInterval,
     )
-    const { scene } = engine.viewer
+    const { scene } = view
     this.collection = new LabelCollection({ scene })
     this.collection.show = false
     scene.primitives.add(this.collection)
     // Beneath every data layer's primitives.
     scene.primitives.lowerToBottom(this.collection)
     this.glyphs = new LineLabelGlyphs(scene)
-    this.offCamera = engine.onCameraChange(() => this.schedule())
-    this.offMoveEnd = engine.onMoveEnd(() => void this.refresh())
+    this.offCamera = view.onChange(() => this.schedule())
+    this.offMoveEnd = view.onMoveEnd(() => void this.refresh())
   }
 
   setVisible(visible: boolean): void {
@@ -321,7 +318,7 @@ export class BasemapLabels {
     this.collection.show = visible
     this.glyphs.show = visible
     if (visible) void this.refresh()
-    this.engine.requestRender()
+    this.view.scene.requestRender()
   }
 
   /** Applies new options; takes effect on the next pass. */
@@ -338,8 +335,8 @@ export class BasemapLabels {
   /** Fetches candidates for the view and its margin, then places them. */
   async refresh(): Promise<void> {
     if (this.destroyed || !this.visible) return
-    const appZoom = this.engine.getZoom()
-    const bounds = this.engine.getViewBounds({ wrapLongitude: true })
+    const appZoom = this.view.zoom()
+    const bounds = this.view.bounds()
     if (appZoom === undefined || !bounds) return
     // The app's zoom counts 256 px tiles; MapLibre styles count 512 px ones.
     const zoom = Math.round((appZoom - 1) / ZOOM_STEP) * ZOOM_STEP
@@ -410,9 +407,9 @@ export class BasemapLabels {
   /** Picks the labels that fit on screen right now, and reconciles. */
   private pass(): void {
     if (this.destroyed || !this.visible) return
-    const { viewer } = this.engine
-    if (viewer.isDestroyed()) return
-    const { scene, camera } = viewer
+    const { scene } = this.view
+    if (scene.isDestroyed()) return
+    const { camera } = scene
     if (scene.mode === SceneMode.MORPHING) return
     const grid = new CollisionGrid(
       scene.canvas.clientWidth,
@@ -439,7 +436,7 @@ export class BasemapLabels {
     }
     this.reconcile(winners)
     this.glyphs.reconcile(lines)
-    this.engine.requestRender()
+    this.view.scene.requestRender()
   }
 
   private reconcile(winners: Map<string, Placed>): void {
@@ -488,12 +485,9 @@ export class BasemapLabels {
     this.offCamera()
     this.offMoveEnd()
     this.live.clear()
-    const { viewer } = this.engine
-    if (!viewer.isDestroyed()) this.glyphs.destroy(viewer.scene)
-    if (
-      !viewer.isDestroyed() &&
-      viewer.scene.primitives.contains(this.collection)
-    )
-      viewer.scene.primitives.remove(this.collection)
+    const { scene } = this.view
+    if (!scene.isDestroyed()) this.glyphs.destroy(scene)
+    if (!scene.isDestroyed() && scene.primitives.contains(this.collection))
+      scene.primitives.remove(this.collection)
   }
 }

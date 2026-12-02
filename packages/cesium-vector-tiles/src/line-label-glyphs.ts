@@ -1,4 +1,3 @@
-import type { LineText } from "@workspace/geo-vector-tiles"
 import {
   type Billboard,
   BillboardCollection,
@@ -6,6 +5,7 @@ import {
   Cartesian3,
   type Scene,
 } from "cesium"
+import type { LineText } from "./core/index.ts"
 import { type GlyphStyle, glyphImage } from "./glyph-images.ts"
 import type { PlacedGlyph } from "./line-placement.ts"
 

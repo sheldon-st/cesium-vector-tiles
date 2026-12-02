@@ -53,7 +53,7 @@ export interface CompiledSymbolLayer {
   sourceLayer: string
   minZoom: number
   maxZoom: number
-  /** "point" labels are placed; "line" (road and river names) not yet. */
+  /** "point", or "line" for names along roads and rivers. */
   placement: string
   filter(zoom: number, feature: StyleFeature): boolean
   layout: Record<string, StyleProperty>

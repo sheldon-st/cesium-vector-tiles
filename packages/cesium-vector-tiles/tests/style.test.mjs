@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { cssColor } from "../src/render.ts"
-import { compileStyle } from "../src/style.ts"
-import { sourceWindow, tileUrl } from "../src/tile-math.ts"
+import { cssColor } from "../src/core/render.ts"
+import { compileStyle } from "../src/core/style.ts"
+import { sourceWindow, tileUrl } from "../src/core/tile-math.ts"
 
 const style = {
   version: 8,

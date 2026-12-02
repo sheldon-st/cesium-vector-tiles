@@ -1,0 +1,28 @@
+{
+  "name": "@workspace/cesium-vector-tiles",
+  "version": "0.3.0",
+  "description": "Vector (MVT) basemaps for CesiumJS from MapLibre styles: tiles painted in workers, labels placed on screen.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^26.11.0"
+  },
+  "peerDependencies": {
+    "cesium": "^1.147.0"
+  },
+  "devDependencies": {
+    "@workspace/typescript-config": "workspace:*",
+    "cesium": "^1.147.0",
+    "typescript": "~7.0.2"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts",
+    "./declutter": "./src/declutter.ts",
+    "./core": "./src/core/index.ts"
+  }
+}

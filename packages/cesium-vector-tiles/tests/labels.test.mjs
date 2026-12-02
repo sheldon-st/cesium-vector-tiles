@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { cssFont, extractLabels } from "../src/labels.ts"
-import { decodeTile } from "../src/mvt.ts"
-import { compileStyle } from "../src/style.ts"
+import { cssFont, extractLabels } from "../src/core/labels.ts"
+import { decodeTile } from "../src/core/mvt.ts"
+import { compileStyle } from "../src/core/style.ts"
 import { encodeGeometry, encodeTile } from "./fixtures.mjs"
 
 // 7 px per character, so widths are predictable.

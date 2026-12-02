@@ -5,7 +5,7 @@ import {
   FlatGeometry,
   readFeature,
   TileReader,
-} from "../src/mvt.ts"
+} from "../src/core/mvt.ts"
 import { encodeGeometry, encodeTile } from "./fixtures.mjs"
 
 const tile = encodeTile([
