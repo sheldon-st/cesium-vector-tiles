@@ -116,6 +116,19 @@ function placePoint(
   return grid.place(x, y, w, h, c)
 }
 
+/** CSS px a line label's middle glyph may sit from its anchor. */
+const LINE_ANCHOR_SLACK = 64
+
+function offCanvas(point: Cartesian2, scene: Scene, slack: number): boolean {
+  const { clientWidth, clientHeight } = scene.canvas
+  return (
+    point.x < -slack ||
+    point.y < -slack ||
+    point.x > clientWidth + slack ||
+    point.y > clientHeight + slack
+  )
+}
+
 /** What one collision pass has placed so far. */
 interface PassState {
   scene: Scene
@@ -131,6 +144,9 @@ function placeCandidate(c: Placed, state: PassState): void {
   const anchor = scene.cartesianToCanvasCoordinates(c.position, scratchScreen)
   if (!anchor) return
   if (c.line) {
+    // The path is centred on the anchor, so a label whose anchor is off
+    // screen can't show: skip it before projecting every vertex of its path.
+    if (offCanvas(anchor, scene, LINE_ANCHOR_SLACK)) return
     // One name per symbol-spacing, however many features carry it.
     if (repeats.near(c.text, anchor.x, anchor.y, c.line.spacing)) return
     const placed = placeLine(c, scene, grid)
