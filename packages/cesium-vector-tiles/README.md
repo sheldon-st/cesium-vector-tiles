@@ -77,6 +77,7 @@ Editing uses MapLibre's method names and semantics:
 | ---------------------------------------------------------------------------------------- | -------------------------- |
 | `setPaintProperty(id, name, value)`, `setLayoutProperty(…)`                              | Tiles or labels, by layer  |
 | `setFilter(id, filter)`, `setLayerZoomRange(id, min, max)`                               | Tiles or labels, by layer  |
+| `addLayer(layer, beforeId)`, `removeLayer(id)`, `moveLayer(id, beforeId)`                | Tiles or labels, by layer  |
 | `setGlobalStateProperty(key, value)`                                                     | Only layers that read it   |
 | `await setStyle(urlOrObject, { baseUrl })`                                               | What changed; tiles reused |
 | `getStyle()`, `getLayer(id)`, `getPaintProperty(…)`, `getFilter(id)`, `getGlobalState()` | —                          |

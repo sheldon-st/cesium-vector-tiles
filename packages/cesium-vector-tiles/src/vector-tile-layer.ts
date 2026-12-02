@@ -264,6 +264,39 @@ export class VectorTileLayer {
     return this.edit(id, (layer) => ({ ...layer, minzoom, maxzoom }))
   }
 
+  /** Adds a style layer before `beforeId` (default: on top). */
+  addLayer(layer: LayerSpecification, beforeId?: string): this {
+    this.assertAlive()
+    if (this.find(layer.id))
+      throw new Error(`There is already a layer "${layer.id}" in the style`)
+    const layers = [...this.draft.layers]
+    const at = beforeId === undefined ? layers.length : this.indexOf(beforeId)
+    layers.splice(at, 0, structuredClone(layer))
+    return this.setLayers(layers)
+  }
+
+  removeLayer(id: string): this {
+    this.assertAlive()
+    const layers = [...this.draft.layers]
+    layers.splice(this.indexOf(id), 1)
+    return this.setLayers(layers)
+  }
+
+  /** Moves a style layer before `beforeId` (default: to the top). */
+  moveLayer(id: string, beforeId?: string): this {
+    this.assertAlive()
+    if (id === beforeId) return this
+    const layers = [...this.draft.layers]
+    const [layer] = layers.splice(this.indexOf(id), 1)
+    const at =
+      beforeId === undefined
+        ? layers.length
+        : layers.findIndex((l) => l.id === beforeId)
+    if (at < 0) throw new Error(`No layer "${beforeId}" in the style`)
+    layers.splice(at, 0, layer)
+    return this.setLayers(layers)
+  }
+
   /** Sets a `global-state` value; only the layers reading it are redrawn. */
   setGlobalStateProperty(key: string, value: unknown): this {
     this.assertAlive()
@@ -311,6 +344,18 @@ export class VectorTileLayer {
     return this.draft.layers.find((layer) => layer.id === id)
   }
 
+  private indexOf(id: string): number {
+    const index = this.draft.layers.findIndex((layer) => layer.id === id)
+    if (index < 0) throw new Error(`No layer "${id}" in the style`)
+    return index
+  }
+
+  private setLayers(layers: LayerSpecification[]): this {
+    this.draft = { ...this.draft, layers }
+    this.schedule()
+    return this
+  }
+
   private editGroup(
     id: string,
     group: "paint" | "layout",
@@ -332,13 +377,10 @@ export class VectorTileLayer {
     change: (layer: LayerSpecification) => LayerSpecification,
   ): this {
     this.assertAlive()
-    const index = this.draft.layers.findIndex((layer) => layer.id === id)
-    if (index < 0) throw new Error(`No layer "${id}" in the style`)
+    const index = this.indexOf(id)
     const layers = [...this.draft.layers]
     layers[index] = change(layers[index])
-    this.draft = { ...this.draft, layers }
-    this.schedule()
-    return this
+    return this.setLayers(layers)
   }
 
   /** Hands the draft to the workers once per task, one batch at a time. */
