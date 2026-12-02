@@ -101,6 +101,7 @@ test("extraction gives road names their glyphs, letter spacing and line", () => 
   assert.deepEqual(label.line.chars, ["S", "t", "r", "a", "n", "d"])
   assert.deepEqual(label.line.advances, [7, 7, 7, 7, 7, 7])
   assert.ok(Math.abs(label.line.maxAngle - Math.PI / 4) < 1e-12)
+  assert.equal(label.line.spacing, 10000, "symbol-spacing, in CSS pixels")
   // Centred on the anchor: an even number of lon/lat pairs, anchor in the middle.
   const path = label.line.path
   assert.equal(path.length, 4)

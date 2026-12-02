@@ -16,7 +16,12 @@ import {
   SceneMode,
   VerticalOrigin,
 } from "cesium"
-import { type Box, CollisionGrid, ThrottledPass } from "./declutter.ts"
+import {
+  type Box,
+  CollisionGrid,
+  RepeatGuard,
+  ThrottledPass,
+} from "./declutter.ts"
 import { makeHorizonTest } from "./labels.ts"
 import {
   LineLabelGlyphs,
@@ -91,15 +96,45 @@ function pathPositions(path: readonly number[]): Cartesian3[] {
 
 const scratchScreen = new Cartesian2()
 
-/** Claims a point label's box when it is on screen and free. */
-function placePoint(c: Placed, scene: Scene, grid: CollisionGrid): boolean {
-  const screen = scene.cartesianToCanvasCoordinates(c.position, scratchScreen)
-  if (!screen) return false
-  const [x, y, w, h] = screenBox(c, screen)
+/** Claims a point label's box at `anchor` when it is on screen and free. */
+function placePoint(
+  c: Placed,
+  anchor: Cartesian2,
+  scene: Scene,
+  grid: CollisionGrid,
+): boolean {
+  const [x, y, w, h] = screenBox(c, anchor)
   const { clientWidth, clientHeight } = scene.canvas
   if (x + w < 0 || y + h < 0 || x > clientWidth || y > clientHeight)
     return false
   return grid.place(x, y, w, h, c)
+}
+
+/** What one collision pass has placed so far. */
+interface PassState {
+  scene: Scene
+  grid: CollisionGrid
+  repeats: RepeatGuard
+  points: Map<string, Placed>
+  lines: Map<string, LineLabelPlacement>
+}
+
+/** Places `c` if it fits, recording it in `state`. */
+function placeCandidate(c: Placed, state: PassState): void {
+  const { scene, grid, repeats } = state
+  const anchor = scene.cartesianToCanvasCoordinates(c.position, scratchScreen)
+  if (!anchor) return
+  if (c.line) {
+    // One name per symbol-spacing, however many features carry it.
+    if (repeats.near(c.text, anchor.x, anchor.y, c.line.spacing)) return
+    const placed = placeLine(c, scene, grid)
+    if (!placed) return
+    state.lines.set(c.key, placed)
+  } else {
+    if (!placePoint(c, anchor, scene, grid)) return
+    state.points.set(c.key, c)
+  }
+  repeats.add(c.text, anchor.x, anchor.y)
 }
 
 /**
@@ -298,16 +333,19 @@ export class BasemapLabels {
       scene.mode === SceneMode.SCENE3D
         ? makeHorizonTest(scene.globe.ellipsoid, camera.positionWC)
         : null
-    const winners = new Map<string, Placed>()
-    const lines = new Map<string, LineLabelPlacement>()
+    const state: PassState = {
+      scene,
+      grid,
+      repeats: new RepeatGuard(),
+      points: new Map(),
+      lines: new Map(),
+    }
+    const { points: winners, lines } = state
     for (const c of this.candidates) {
       if (winners.size + lines.size >= MAX_LABELS) break
       if (winners.has(c.key) || lines.has(c.key) || hidden?.(c.position))
         continue
-      if (c.line) {
-        const placed = placeLine(c, scene, grid)
-        if (placed) lines.set(c.key, placed)
-      } else if (placePoint(c, scene, grid)) winners.set(c.key, c)
+      placeCandidate(c, state)
     }
     this.reconcile(winners)
     this.glyphs.reconcile(lines)

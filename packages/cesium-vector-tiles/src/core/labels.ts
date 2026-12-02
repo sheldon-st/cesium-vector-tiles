@@ -70,6 +70,11 @@ export interface LineText {
   advances: number[]
   /** Largest bend between neighbouring glyphs, radians (`text-max-angle`). */
   maxAngle: number
+  /**
+   * `symbol-spacing` in CSS pixels: the same text isn't shown again closer
+   * than this, whichever feature or tile it comes from.
+   */
+  spacing: number
 }
 
 /** Width of `text` in CSS pixels when drawn in `font`. */
@@ -302,6 +307,7 @@ function linePlacements(
   // CSS pixels per tile unit at the camera's zoom (512 px tiles).
   const pixels = (512 * 2 ** (zoom - tile.id.z)) / tile.extent
   const maxAngle = ((Number(get("text-max-angle")) || 45) * Math.PI) / 180
+  const spacing = Number(get("symbol-spacing")) || 250
   const parts = feature.type === GeometryType.polygon ? 1 : geometry.parts
   const out: Placement[] = []
   for (let part = 0; part < parts; part++) {
@@ -310,7 +316,7 @@ function linePlacements(
       part === 0 ? 0 : geometry.ends[part - 1],
       geometry.ends[part],
       {
-        spacing: (Number(get("symbol-spacing")) || 250) / pixels,
+        spacing: spacing / pixels,
         halfLength: (width / 2 + look.size) / pixels,
         center: layer.placement === "line-center",
       },
@@ -324,7 +330,7 @@ function linePlacements(
       out.push({
         x: anchor.x,
         y: anchor.y,
-        line: { path, chars, advances, maxAngle },
+        line: { path, chars, advances, maxAngle, spacing },
       })
     }
   }

@@ -72,6 +72,29 @@ export class CollisionGrid {
 }
 
 /**
+ * Remembers where each text was placed on screen in a pass, so a name split
+ * over several features (a river in pieces, a road across tiles) isn't shown
+ * again too close to itself.
+ */
+export class RepeatGuard {
+  private readonly placed = new Map<string, { x: number; y: number }[]>()
+
+  /** True when `text` was already placed within `distance` px of (x, y). */
+  near(text: string, x: number, y: number, distance: number): boolean {
+    const limit = distance * distance
+    return (this.placed.get(text) ?? []).some(
+      (p) => (p.x - x) ** 2 + (p.y - y) ** 2 < limit,
+    )
+  }
+
+  add(text: string, x: number, y: number): void {
+    const list = this.placed.get(text)
+    if (list) list.push({ x, y })
+    else this.placed.set(text, [{ x, y }])
+  }
+}
+
+/**
  * Runs `pass` at most once per `interval` ms while it keeps being asked for
  * (leading and trailing), e.g. while the camera moves.
  */
