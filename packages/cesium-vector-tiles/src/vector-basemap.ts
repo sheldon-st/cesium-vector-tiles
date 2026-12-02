@@ -14,6 +14,7 @@ import {
   type TileId,
   tileUrl,
   VectorTilePool,
+  type VectorTilePoolStats,
 } from "./core/index.ts"
 import type { BasemapLabelOptions, VectorTileSharpness } from "./options.ts"
 import type { BasemapView } from "./view.ts"
@@ -49,6 +50,8 @@ export interface VectorBasemap {
     show: boolean,
     options: BasemapLabelOptions,
   ): void
+  /** Running totals from the tile painters, for diagnostics. */
+  readonly stats: Readonly<VectorTilePoolStats>
   /** Stops the workers and removes the labels. Not usable afterwards. */
   destroy(): void
 }
@@ -125,6 +128,10 @@ class VectorBasemapProvider
         throw error
       },
     )
+  }
+
+  get stats(): Readonly<VectorTilePoolStats> {
+    return this.pool.stats
   }
 
   showLabels(

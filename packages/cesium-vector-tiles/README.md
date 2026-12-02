@@ -28,7 +28,7 @@ The approach follows OpenLayers' "hybrid" vector tile render mode:
 ## Use
 
 ```ts
-import { createVectorBasemap } from "@workspace/cesium-vector-tiles"
+import { createVectorBasemap, sceneView } from "@workspace/cesium-vector-tiles"
 import { DEFAULT_VECTOR_OPTIONS } from "@workspace/cesium-vector-tiles/options"
 import { ImageryLayer } from "cesium"
 
@@ -41,7 +41,7 @@ viewer.imageryLayers.add(new ImageryLayer(basemap), 0)
 // The level MapLibre would pick (labels aren't in the tiles, so this is safe).
 viewer.scene.globe.maximumScreenSpaceError = DEFAULT_VECTOR_OPTIONS.detail
 
-basemap.showLabels(view, true, DEFAULT_VECTOR_OPTIONS.labels)
+basemap.showLabels(sceneView(viewer.scene), true, DEFAULT_VECTOR_OPTIONS.labels)
 // later
 basemap.destroy()
 ```
@@ -49,10 +49,15 @@ basemap.destroy()
 `createVectorBasemap` throws when the browser can't paint in workers or the
 style can't load. Catch the error and fall back to raster tiles.
 
+A working app with every option on a panel is in
+[`apps/vector-tiles-demo`](../../apps/vector-tiles-demo) (`pnpm demo`).
+
 ### The view adapter
 
-Labels need the view's zoom and bounds. Those depend on the host's camera
-maths in 2D, Columbus view and 3D, so the host supplies a `BasemapView`:
+Labels need the view's zoom and bounds, through a `BasemapView`.
+`sceneView(scene)` makes one from plain Cesium. An app that has its own
+camera maths can supply its own instead, so labels agree with the rest of the
+app:
 
 ```ts
 const view: BasemapView = {
@@ -125,7 +130,8 @@ covers:
   bundlers (Vite, webpack 5, esbuild, Rollup) emit it.
 - **Name and metadata**: pick a name and add a license, repository and
   `files`.
-- **Standalone view**: add a default `BasemapView` from plain Cesium, so
-  apps without their own zoom maths can call `showLabels` without writing one.
+- **Pitched 3D labels**: labels are sparse in a steeply pitched 3D view.
+  Tiles are picked nearest the centre of the view's bounds, which is far from
+  the camera.
 - **Fonts and icons**: support style fonts and sprites.
-- **Example**: add a small example page.
+- **Example**: move `apps/vector-tiles-demo` along as `examples/demo`.

@@ -1,0 +1,23 @@
+{
+  "name": "vector-tiles-demo",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/ensure-cesium-assets.mjs",
+    "dev": "vite --port 5175",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --port 4175"
+  },
+  "dependencies": {
+    "@workspace/cesium-vector-tiles": "workspace:*",
+    "cesium": "^1.147.0",
+    "lil-gui": "^0.21.0"
+  },
+  "devDependencies": {
+    "@workspace/typescript-config": "workspace:*",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

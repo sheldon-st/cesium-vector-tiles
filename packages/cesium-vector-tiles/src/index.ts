@@ -12,6 +12,7 @@ export type {
   VectorTileSharpness,
 } from "./options.ts"
 export { DEFAULT_VECTOR_OPTIONS } from "./options.ts"
+export { sceneView } from "./scene-view.ts"
 export type {
   CreateVectorBasemapOptions,
   VectorBasemap,
