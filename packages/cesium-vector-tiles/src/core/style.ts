@@ -100,6 +100,10 @@ const SYMBOL_LAYOUT = [
   "text-allow-overlap",
   "text-ignore-placement",
   "symbol-sort-key",
+  "symbol-spacing",
+  "text-letter-spacing",
+  "text-max-angle",
+  "text-keep-upright",
 ] as const
 
 const SYMBOL_PAINT = [

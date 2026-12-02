@@ -111,18 +111,12 @@ test("icon-only symbols are left out quietly; text symbols are compiled", () => 
 
 test("resolves a point label's text, font, colours, wrapping and position", () => {
   const { symbols } = compileStyle(style)
-  const [label, ...rest] = extractLabels(
-    symbols,
-    tile,
-    { z: 1, x: 1, y: 0 },
-    12,
-    measure,
-  )
-  assert.equal(
-    rest.length,
-    0,
-    "filtered, line-placed and buffer labels are skipped",
-  )
+  const all = extractLabels(symbols, tile, { z: 1, x: 1, y: 0 }, 12, measure)
+  const [label, ...rest] = all.filter((c) => !c.line)
+  assert.equal(rest.length, 0, "filtered and buffer labels are skipped")
+  const roads = all.filter((c) => c.line)
+  assert.ok(roads.length > 0, "the road name repeats along its line")
+  assert.ok(roads.every((c) => c.text === "High Street" && c.layer === 1))
   assert.equal(label.text, "LITTLE SNORING ON\nTHE MARSH")
   assert.equal(label.size, 12)
   assert.equal(

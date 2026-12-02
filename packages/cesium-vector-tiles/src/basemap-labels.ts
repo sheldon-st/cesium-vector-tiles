@@ -12,11 +12,18 @@ import {
   type Label,
   LabelCollection,
   LabelStyle,
+  type Scene,
   SceneMode,
   VerticalOrigin,
 } from "cesium"
-import { CollisionGrid, ThrottledPass } from "./declutter.ts"
+import { type Box, CollisionGrid, ThrottledPass } from "./declutter.ts"
 import { makeHorizonTest } from "./labels.ts"
+import {
+  LineLabelGlyphs,
+  type LineLabelPlacement,
+  perpendicular,
+} from "./line-label-glyphs.ts"
+import { placeAlongLine, type ScreenPoint } from "./line-placement.ts"
 
 /** Label candidates of one source tile at a camera zoom (MapLibre zoom). */
 export type LabelSource = (
@@ -33,6 +40,8 @@ const MAX_TILES = 24
 
 interface Placed extends LabelCandidate {
   position: Cartesian3
+  /** A line label's line as globe positions. */
+  path?: Cartesian3[]
   horizontal: HorizontalOrigin
   vertical: VerticalOrigin
 }
@@ -71,6 +80,65 @@ function screenBox(
     w,
     h,
   ]
+}
+
+function pathPositions(path: readonly number[]): Cartesian3[] {
+  const positions: Cartesian3[] = []
+  for (let i = 0; i < path.length; i += 2)
+    positions.push(Cartesian3.fromDegrees(path[i], path[i + 1]))
+  return positions
+}
+
+const scratchScreen = new Cartesian2()
+
+/** Claims a point label's box when it is on screen and free. */
+function placePoint(c: Placed, scene: Scene, grid: CollisionGrid): boolean {
+  const screen = scene.cartesianToCanvasCoordinates(c.position, scratchScreen)
+  if (!screen) return false
+  const [x, y, w, h] = screenBox(c, screen)
+  const { clientWidth, clientHeight } = scene.canvas
+  if (x + w < 0 || y + h < 0 || x > clientWidth || y > clientHeight)
+    return false
+  return grid.place(x, y, w, h, c)
+}
+
+/**
+ * Lays a line label's glyphs along its line on screen and claims their boxes,
+ * or returns null when the line is off screen, too short, too bent, or the
+ * glyphs collide with labels placed before it.
+ */
+function placeLine(
+  c: Placed,
+  scene: Scene,
+  grid: CollisionGrid,
+): LineLabelPlacement | null {
+  const { line, path } = c
+  if (!line || !path) return null
+  const points: ScreenPoint[] = []
+  const screen = new Cartesian2()
+  for (const position of path) {
+    if (!scene.cartesianToCanvasCoordinates(position, screen)) return null
+    points.push({ x: screen.x, y: screen.y })
+  }
+  const glyphs = placeAlongLine(points, line.advances, line.maxAngle)
+  const middle = glyphs?.[glyphs.length >> 1]
+  const { clientWidth, clientHeight } = scene.canvas
+  if (
+    !glyphs ||
+    !middle ||
+    middle.x < 0 ||
+    middle.y < 0 ||
+    middle.x > clientWidth ||
+    middle.y > clientHeight
+  )
+    return null
+  const side = c.height + 2 * (c.haloWidth + c.padding)
+  const boxes: Box[] = glyphs.map((g) => {
+    const [ox, oy] = perpendicular(g.angle, c.offsetY)
+    return [g.x + ox - side / 2, g.y + oy - side / 2, side, side]
+  })
+  if (!grid.placeAll(boxes, c)) return null
+  return { style: c, line, glyphs }
 }
 
 /**
@@ -119,8 +187,9 @@ export function tilesInView(
 }
 
 /**
- * The basemap's place names, as screen-space Cesium labels: crisp at any tile
- * scale, upright, never cut at tile edges. Candidates come from the vector
+ * The basemap's place names, as screen-space Cesium labels, and its road and
+ * river names, as glyphs laid along their lines: crisp at any tile scale,
+ * never cut at tile edges. Candidates come from the vector
  * tiles in view (fetched when the camera stops); a throttled collision pass
  * picks winners in MapLibre's order: higher style layers first, then
  * `symbol-sort-key`, then feature order. Labels draw beneath data layers.
@@ -131,6 +200,7 @@ export class BasemapLabels {
   private readonly maxZoom: number
   private readonly collection: LabelCollection
   private readonly live = new Map<string, Label>()
+  private readonly glyphs: LineLabelGlyphs
   private candidates: Placed[] = []
   private visible = false
   private request = 0
@@ -152,6 +222,7 @@ export class BasemapLabels {
     scene.primitives.add(this.collection)
     // Beneath every data layer's primitives.
     scene.primitives.lowerToBottom(this.collection)
+    this.glyphs = new LineLabelGlyphs(scene)
     this.offCamera = engine.onCameraChange(() => this.schedule())
     this.offMoveEnd = engine.onMoveEnd(() => void this.refresh())
   }
@@ -160,6 +231,7 @@ export class BasemapLabels {
     if (this.visible === visible) return
     this.visible = visible
     this.collection.show = visible
+    this.glyphs.show = visible
     if (visible) void this.refresh()
     this.engine.requestRender()
   }
@@ -194,6 +266,7 @@ export class BasemapLabels {
           // Ties across tiles keep tile order (nearest the centre first).
           order: tileIndex * 1e6 + candidate.order,
           position: Cartesian3.fromDegrees(candidate.lon, candidate.lat),
+          path: candidate.line && pathPositions(candidate.line.path),
           horizontal,
           vertical,
         })
@@ -217,24 +290,27 @@ export class BasemapLabels {
     if (viewer.isDestroyed()) return
     const { scene, camera } = viewer
     if (scene.mode === SceneMode.MORPHING) return
-    const width = scene.canvas.clientWidth
-    const height = scene.canvas.clientHeight
-    const grid = new CollisionGrid(width, height)
+    const grid = new CollisionGrid(
+      scene.canvas.clientWidth,
+      scene.canvas.clientHeight,
+    )
     const hidden =
       scene.mode === SceneMode.SCENE3D
         ? makeHorizonTest(scene.globe.ellipsoid, camera.positionWC)
         : null
     const winners = new Map<string, Placed>()
-    const screen = new Cartesian2()
+    const lines = new Map<string, LineLabelPlacement>()
     for (const c of this.candidates) {
-      if (winners.size >= MAX_LABELS) break
-      if (winners.has(c.key) || hidden?.(c.position)) continue
-      if (!scene.cartesianToCanvasCoordinates(c.position, screen)) continue
-      const [x, y, w, h] = screenBox(c, screen)
-      if (x + w < 0 || y + h < 0 || x > width || y > height) continue
-      if (grid.place(x, y, w, h, c)) winners.set(c.key, c)
+      if (winners.size + lines.size >= MAX_LABELS) break
+      if (winners.has(c.key) || lines.has(c.key) || hidden?.(c.position))
+        continue
+      if (c.line) {
+        const placed = placeLine(c, scene, grid)
+        if (placed) lines.set(c.key, placed)
+      } else if (placePoint(c, scene, grid)) winners.set(c.key, c)
     }
     this.reconcile(winners)
+    this.glyphs.reconcile(lines)
     this.engine.requestRender()
   }
 
@@ -283,6 +359,7 @@ export class BasemapLabels {
     this.offMoveEnd()
     this.live.clear()
     const { viewer } = this.engine
+    if (!viewer.isDestroyed()) this.glyphs.destroy(viewer.scene)
     if (
       !viewer.isDestroyed() &&
       viewer.scene.primitives.contains(this.collection)

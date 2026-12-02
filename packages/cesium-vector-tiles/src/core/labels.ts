@@ -4,6 +4,8 @@
  * each label's text, font, colours, anchor and measured size, so the main
  * thread does no style evaluation or text measuring.
  */
+
+import { lineAnchors } from "./line-labels.ts"
 import {
   type DecodedTile,
   FlatGeometry,
@@ -54,6 +56,20 @@ export interface LabelCandidate {
   padding: number
   allowOverlap: boolean
   ignorePlacement: boolean
+  /** For line-placed labels: the text follows this line. */
+  line?: LineText
+}
+
+/** A line-placed label's glyphs and the stretch of line they follow. */
+export interface LineText {
+  /** lon, lat, lon, lat, … centred on the anchor by length. */
+  path: number[]
+  /** One entry per character (grapheme). */
+  chars: string[]
+  /** Each character's advance in CSS pixels, letter spacing included. */
+  advances: number[]
+  /** Largest bend between neighbouring glyphs, radians (`text-max-angle`). */
+  maxAngle: number
 }
 
 /** Width of `text` in CSS pixels when drawn in `font`. */
@@ -187,6 +203,16 @@ function numberPair(value: unknown): [number, number] {
 /** A label's look, resolved for one feature (everything but its position). */
 type LabelLook = Omit<LabelCandidate, "key" | "order" | "lon" | "lat">
 
+/** Replaces "{name}" tokens with feature properties, as MapLibre does. */
+function resolveTokens(
+  text: string,
+  properties: StyleFeature["properties"],
+): string {
+  return text.replace(/{([^{}]+)}/g, (_, key: string) =>
+    String(properties[key] ?? ""),
+  )
+}
+
 function transformText(text: string, transform: unknown): string {
   if (transform === "uppercase") return text.toUpperCase()
   if (transform === "lowercase") return text.toLowerCase()
@@ -202,8 +228,13 @@ function resolveLook(
 ): LabelLook | null {
   const get = (key: string) =>
     (layer.layout[key] ?? layer.paint[key])?.value(zoom, feature)
+  const field = textOf(get("text-field"))
   const text = transformText(
-    textOf(get("text-field")).trim(),
+    // A constant text-field may use legacy "{property}" tokens.
+    (layer.layout["text-field"]?.featureFree
+      ? resolveTokens(field, feature.properties)
+      : field
+    ).trim(),
     get("text-transform"),
   )
   const size = Number(get("text-size")) || 16
@@ -215,7 +246,11 @@ function resolveLook(
     Array.isArray(stack) ? (stack as string[]) : ["Open Sans Regular"],
     size,
   )
-  const maxWidth = (Number(get("text-max-width")) || 10) * size
+  // Line-placed labels follow their line on one row; only point labels wrap.
+  const maxWidth =
+    layer.placement === "point"
+      ? (Number(get("text-max-width")) || 10) * size
+      : Number.POSITIVE_INFINITY
   const lines = wrap(text, font, maxWidth, measure)
   const lineHeight = (Number(get("text-line-height")) || 1.2) * size
   const [ox, oy] = numberPair(get("text-offset"))
@@ -238,6 +273,62 @@ function resolveLook(
     allowOverlap: get("text-allow-overlap") === true,
     ignorePlacement: get("text-ignore-placement") === true,
   }
+}
+
+interface Placement {
+  x: number
+  y: number
+  line?: LineText
+}
+
+/**
+ * Anchors with their line text for a line-placed label: along each line part
+ * (or a polygon's outer ring), every `symbol-spacing` CSS pixels at `zoom`.
+ */
+function linePlacements(
+  layer: CompiledSymbolLayer,
+  look: LabelLook,
+  feature: StyleFeature,
+  tile: { id: TileId; extent: number },
+  zoom: number,
+  measure: MeasureText,
+): Placement[] {
+  if (feature.type === GeometryType.point) return []
+  const get = (key: string) => layer.layout[key]?.value(zoom, feature)
+  const letterSpacing = (Number(get("text-letter-spacing")) || 0) * look.size
+  const chars = Array.from(look.text)
+  const advances = chars.map((ch) => measure(look.font, ch) + letterSpacing)
+  const width = advances.reduce((sum, a) => sum + a, 0)
+  // CSS pixels per tile unit at the camera's zoom (512 px tiles).
+  const pixels = (512 * 2 ** (zoom - tile.id.z)) / tile.extent
+  const maxAngle = ((Number(get("text-max-angle")) || 45) * Math.PI) / 180
+  const parts = feature.type === GeometryType.polygon ? 1 : geometry.parts
+  const out: Placement[] = []
+  for (let part = 0; part < parts; part++) {
+    const anchors = lineAnchors(
+      geometry.coords,
+      part === 0 ? 0 : geometry.ends[part - 1],
+      geometry.ends[part],
+      {
+        spacing: (Number(get("symbol-spacing")) || 250) / pixels,
+        halfLength: (width / 2 + look.size) / pixels,
+        center: layer.placement === "line-center",
+      },
+    )
+    for (const anchor of anchors) {
+      const path: number[] = []
+      for (let i = 0; i < anchor.path.length; i += 2)
+        path.push(
+          ...toLonLat(tile.id, tile.extent, anchor.path[i], anchor.path[i + 1]),
+        )
+      out.push({
+        x: anchor.x,
+        y: anchor.y,
+        line: { path, chars, advances, maxAngle },
+      })
+    }
+  }
+  return out
 }
 
 function candidatesFor(
@@ -263,7 +354,18 @@ function candidatesFor(
     const look = resolveLook(layer, feature, zoom, measure)
     if (!look) continue
     geometry.read(tile, raw)
-    for (const [x, y] of anchorsOf(raw.type)) {
+    const placements: Placement[] =
+      layer.placement === "point"
+        ? anchorsOf(raw.type).map(([x, y]) => ({ x, y }))
+        : linePlacements(
+            layer,
+            look,
+            feature,
+            { id: tileId, extent: source.extent },
+            zoom,
+            measure,
+          )
+    for (const { x, y, line } of placements) {
       // Buffer copies of a neighbour's label sit outside this tile; skip them.
       if (x < 0 || y < 0 || x >= source.extent || y >= source.extent) continue
       const [lon, lat] = toLonLat(tileId, source.extent, x, y)
@@ -273,14 +375,15 @@ function candidatesFor(
         order: i,
         lon,
         lat,
+        line,
       })
     }
   }
 }
 
 /**
- * Point-placed label candidates for `tile` at camera `zoom` (MapLibre zoom,
- * fractional). Line-placed labels (road and river names) are not yet placed.
+ * Label candidates for `tile` at camera `zoom` (MapLibre zoom, fractional):
+ * point labels, and line labels (road and river names) with their line.
  */
 export function extractLabels(
   symbols: readonly CompiledSymbolLayer[],
@@ -291,7 +394,6 @@ export function extractLabels(
 ): LabelCandidate[] {
   const out: LabelCandidate[] = []
   for (const layer of symbols) {
-    if (layer.placement !== "point") continue
     if (zoom < layer.minZoom || zoom >= layer.maxZoom) continue
     candidatesFor(layer, tile, tileId, zoom, measure, out)
   }

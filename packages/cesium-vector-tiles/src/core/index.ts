@@ -6,7 +6,7 @@
  * ImageBitmaps; decoding and MapLibre's style-spec library live only in the
  * workers. A map engine wraps the pool in its own tile provider.
  */
-export type { LabelCandidate, TextAnchor } from "./labels.ts"
+export type { LabelCandidate, LineText, TextAnchor } from "./labels.ts"
 export type {
   LoadedVectorStyle,
   LoadVectorStyleOptions,

@@ -3,6 +3,9 @@
 /** Cell size of the collision grid, px. */
 const CELL = 8
 
+/** A screen box: x, y, width, height in CSS pixels. */
+export type Box = [number, number, number, number]
+
 /**
  * Coarse occupancy grid over the canvas: a label fits when none of the cells
  * its box touches is taken. Earlier boxes win.
@@ -29,15 +32,34 @@ export class CollisionGrid {
     h: number,
     options: { allowOverlap?: boolean; ignorePlacement?: boolean } = {},
   ): boolean {
-    const c0 = Math.max(0, Math.floor(x / CELL))
-    const c1 = Math.min(this.columns - 1, Math.floor((x + w) / CELL))
-    const r0 = Math.max(0, Math.floor(y / CELL))
-    const r1 = Math.min(this.rows - 1, Math.floor((y + h) / CELL))
-    if (!options.allowOverlap && !this.free(c0, c1, r0, r1)) return false
+    return this.placeAll([[x, y, w, h]], options)
+  }
+
+  /**
+   * Places several boxes as one label (e.g. the glyphs of a road name): all
+   * of them fit, or none is placed.
+   */
+  placeAll(
+    boxes: readonly Box[],
+    options: { allowOverlap?: boolean; ignorePlacement?: boolean } = {},
+  ): boolean {
+    const cells = boxes.map((box) => this.cells(box))
+    if (!options.allowOverlap && !cells.every((c) => this.free(...c)))
+      return false
     if (!options.ignorePlacement)
-      for (let r = r0; r <= r1; r++)
-        this.taken.fill(1, r * this.columns + c0, r * this.columns + c1 + 1)
+      for (const [c0, c1, r0, r1] of cells)
+        for (let r = r0; r <= r1; r++)
+          this.taken.fill(1, r * this.columns + c0, r * this.columns + c1 + 1)
     return true
+  }
+
+  private cells([x, y, w, h]: Box): [number, number, number, number] {
+    return [
+      Math.max(0, Math.floor(x / CELL)),
+      Math.min(this.columns - 1, Math.floor((x + w) / CELL)),
+      Math.max(0, Math.floor(y / CELL)),
+      Math.min(this.rows - 1, Math.floor((y + h) / CELL)),
+    ]
   }
 
   private free(c0: number, c1: number, r0: number, r1: number): boolean {
