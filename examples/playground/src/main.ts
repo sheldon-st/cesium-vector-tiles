@@ -19,6 +19,7 @@ import {
   WebMercatorProjection,
 } from "cesium"
 import GUI from "lil-gui"
+import { StyleEditor } from "./editor/style-editor.ts"
 import { LANGUAGES, withLanguageState } from "./language.ts"
 import { installMotionResolution } from "./motion-resolution.ts"
 import {
@@ -35,7 +36,6 @@ import {
   type Settings,
   writeHash,
 } from "./settings.ts"
-import { StyleEditor } from "./style-editor.ts"
 
 const MODES = {
   "2D": SceneMode.SCENE2D,
@@ -309,16 +309,24 @@ function applyCompare(): void {
       ? SplitDirection.RIGHT
       : SplitDirection.NONE
   divider.hidden = !on
-  divider.style.left = `${scene.splitPosition * 100}%`
+  placeDivider()
   scene.requestRender()
 }
+
+/** Puts the swipe handle at the split, over the map (not the editor). */
+function placeDivider(): void {
+  const rect = element("map").getBoundingClientRect()
+  divider.style.left = `${rect.left + scene.splitPosition * rect.width}px`
+}
+addEventListener("resize", placeDivider)
 
 divider.addEventListener("pointerdown", (down) => {
   divider.setPointerCapture(down.pointerId)
   const move = (event: PointerEvent) => {
-    const fraction = Math.min(0.95, Math.max(0.05, event.clientX / innerWidth))
-    scene.splitPosition = fraction
-    divider.style.left = `${fraction * 100}%`
+    const rect = element("map").getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width
+    scene.splitPosition = Math.min(0.95, Math.max(0.05, x))
+    placeDivider()
     scene.requestRender()
   }
   divider.addEventListener("pointermove", move)
@@ -354,6 +362,7 @@ styleFolder
   .add(settings, "compare")
   .name(HAS_CARTO_KEY ? "Swipe vs raster" : "Swipe vs raster (needs key)")
   .onChange(applyCompare)
+styleFolder.add({ edit: () => editor?.toggle() }, "edit").name("Style editor…")
 
 const tileFolder = gui.addFolder("Tiles")
 tileFolder
@@ -445,9 +454,9 @@ gui
   )
   .name("Reset settings")
 
-// ── Stats ───────────────────────────────────────────────────────────────────
+editor = new StyleEditor({ onLayout: placeDivider })
 
-editor = new StyleEditor(gui)
+// ── Stats ───────────────────────────────────────────────────────────────────
 
 const stats = element("stats")
 setInterval(() => {
