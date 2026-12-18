@@ -1,0 +1,83 @@
+# Publishes @artish-io/cesium-vector-tiles to npm, with provenance, when a
+# version tag (v0.1.0) is pushed, then makes a GitHub release from the
+# changelog. See "Releasing" in CONTRIBUTING.md.
+#
+# Auth: npm trusted publishing (OIDC). Set it up on npmjs.com under the
+# package's Settings → Trusted publisher: GitHub Actions, repository
+# sheldon-st/cesium-vector-tiles, workflow release.yml, environment npm.
+# npm only offers that once the package exists, so for the first release add
+# an NPM_TOKEN secret (a granular token with publish rights to @artish-io) to
+# the npm environment, and delete it once trusted publishing is set up.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+
+      - name: Tag matches the package version and the changelog
+        id: version
+        run: |
+          version=$(node -p 'require("./packages/cesium-vector-tiles/package.json").version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match package version $version"
+            exit 1
+          fi
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' packages/cesium-vector-tiles/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::CHANGELOG.md has no section for [$version]"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: pnpm verify
+      - run: pnpm smoke
+
+      - name: Publish to npm
+        working-directory: packages/cesium-vector-tiles
+        run: |
+          # Trusted publishing needs npm 11.5.1 or later.
+          npm install --global npm@latest
+          tag=latest
+          case "${{ steps.version.outputs.version }}" in *-*) tag=next ;; esac
+          npm publish --provenance --access public --tag "$tag"
+        env:
+          # Only for the first release; empty once trusted publishing is set up.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: GitHub release
+        run: |
+          prerelease=""
+          case "${{ steps.version.outputs.version }}" in *-*) prerelease=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" --verify-tag $prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}

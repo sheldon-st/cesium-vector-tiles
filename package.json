@@ -12,6 +12,7 @@
     "format": "biome format --write",
     "check": "biome check",
     "check:package": "pnpm --filter @artish-io/cesium-vector-tiles check:package",
+    "smoke": "pnpm --filter @artish-io/cesium-vector-tiles smoke",
     "verify": "biome ci . && pnpm typecheck && pnpm test && pnpm build && pnpm check:package"
   },
   "devDependencies": {

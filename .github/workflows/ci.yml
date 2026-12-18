@@ -56,3 +56,49 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+
+  cesium:
+    name: cesium ${{ matrix.cesium }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest release the peer range allows, and the newest.
+        cesium: [oldest, latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install cesium (${{ matrix.cesium }})
+        working-directory: packages/cesium-vector-tiles
+        run: |
+          if [ "${{ matrix.cesium }}" = oldest ]; then
+            version=$(node -p 'require("./package.json").peerDependencies.cesium.replace(/^[\^~>=]+/, "")')
+          else
+            version=latest
+          fi
+          pnpm add --save-dev "cesium@$version"
+          node -p '"cesium " + require("cesium/package.json").version'
+      - run: pnpm --filter @artish-io/cesium-vector-tiles typecheck
+      - run: pnpm --filter @artish-io/cesium-vector-tiles test
+      - run: pnpm --filter @artish-io/cesium-vector-tiles build
+
+  smoke:
+    name: smoke (Vite, webpack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Packed tarball in fresh Vite and webpack apps
+        run: pnpm smoke

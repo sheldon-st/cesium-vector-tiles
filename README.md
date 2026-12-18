@@ -1,6 +1,6 @@
 # cesium-vector-tiles
 
-[![CI](https://github.com/artish-io/cesium-vector-tiles/actions/workflows/ci.yml/badge.svg)](https://github.com/artish-io/cesium-vector-tiles/actions/workflows/ci.yml)
+[![CI](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml/badge.svg)](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Draw [MapLibre styles](https://maplibre.org/maplibre-style-spec/) in
@@ -18,7 +18,13 @@ layer.addTo(viewer)
 layer.setPaintProperty("water", "fill-color", "#9cf")
 ```
 
-**[Try the playground →](https://artish-io.github.io/cesium-vector-tiles/)**
+The map data comes from whoever serves the style, under their terms. The
+example uses CARTO's basemaps, which need a
+[license](https://carto.com/basemaps) for some uses;
+[OpenFreeMap](https://openfreemap.org/) serves styles without a key. The
+style's attribution shows in Cesium's credits.
+
+**[Try the playground →](https://sheldon-st.github.io/cesium-vector-tiles/)**
 Every option on a panel, and a style editor.
 
 > **Status:** early. The API follows MapLibre's and should hold, but expect
@@ -161,7 +167,8 @@ pnpm test           # unit tests (Node's test runner, no build needed)
 pnpm typecheck
 pnpm check          # Biome lint and format; `pnpm check --write` fixes
 pnpm build          # library dist/ and playground build
-pnpm verify         # everything CI runs
+pnpm smoke          # the packed tarball in fresh Vite and webpack apps
+pnpm verify         # what CI runs, except the smoke test
 ```
 
 The playground imports the library's TypeScript sources directly, so edits

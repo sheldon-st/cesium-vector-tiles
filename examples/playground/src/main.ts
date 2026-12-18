@@ -23,7 +23,7 @@ import { StyleEditor } from "./editor/style-editor.ts"
 import { LANGUAGES, withLanguageState } from "./language.ts"
 import { installMotionResolution } from "./motion-resolution.ts"
 import {
-  CREDIT,
+  CARTO_CREDIT,
   HAS_CARTO_KEY,
   PLACES,
   STYLES,
@@ -238,7 +238,8 @@ async function replaceLayer(
 ): Promise<void> {
   const next = await VectorTileLayer.fromStyle(style, {
     baseUrl: url,
-    credit: settings.style === "custom" ? undefined : CREDIT,
+    // No `credit`: the attribution is the style source's, so it follows the
+    // style when `setStyle` switches to another provider's.
     transformRequest: (resource) => withCartoKey(resource),
     pixelRatio: settings.pixelRatio || undefined,
     globalState: { lang: settings.lang },
@@ -283,18 +284,18 @@ function applyDetail(): void {
 const divider = element("divider")
 
 function applyCompare(): void {
-  const preset = STYLES[settings.style]
-  const on = settings.compare && Boolean(preset)
+  const raster = STYLES[settings.style]?.raster
+  const on = settings.compare && raster !== undefined
   if (rasterLayer) {
     scene.imageryLayers.remove(rasterLayer, true)
     rasterLayer = undefined
   }
-  if (on && preset) {
+  if (raster !== undefined && on) {
     rasterLayer = new ImageryLayer(
       new UrlTemplateImageryProvider({
-        url: withCartoKey(preset.raster),
+        url: withCartoKey(raster),
         subdomains: ["a", "b", "c", "d"],
-        credit: CREDIT,
+        credit: CARTO_CREDIT,
         // @2x tiles drawn at 512 px, the usual setup for raster basemaps.
         tileWidth: 512,
         tileHeight: 512,
@@ -350,7 +351,7 @@ styleFolder
   .add(settings, "style", { ...styleNames, "Custom URL": "custom" })
   .name("Style")
   .onChange(() => {
-    customUrl.show(settings.style === "custom")
+    syncStyleControls()
     void loadStyle()
   })
 const customUrl = styleFolder
@@ -358,10 +359,18 @@ const customUrl = styleFolder
   .name("Style URL")
   .onFinishChange(() => void loadStyle())
   .show(settings.style === "custom")
-styleFolder
+const compareControl = styleFolder
   .add(settings, "compare")
   .name(HAS_CARTO_KEY ? "Swipe vs raster" : "Swipe vs raster (needs key)")
   .onChange(applyCompare)
+
+/** Shows and enables the controls that apply to the selected style. */
+function syncStyleControls(): void {
+  customUrl.show(settings.style === "custom")
+  // Only some presets have raster tiles to swipe against.
+  compareControl.enable(STYLES[settings.style]?.raster !== undefined)
+}
+syncStyleControls()
 styleFolder.add({ edit: () => editor?.toggle() }, "edit").name("Style editor…")
 
 const tileFolder = gui.addFolder("Tiles")
@@ -442,7 +451,7 @@ gui
       reset() {
         Object.assign(settings, DEFAULTS)
         for (const c of gui.controllersRecursive()) c.updateDisplay()
-        customUrl.show(false)
+        syncStyleControls()
         morph(settings.mode)
         applyDetail()
         applyResolution()

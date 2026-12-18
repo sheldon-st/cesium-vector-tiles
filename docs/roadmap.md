@@ -1,12 +1,12 @@
 # Roadmap
 
-Planned work after the v1 API (`VectorTileLayer`, live style edits). Each
-section is written to become one GitHub issue: the problem, the approach, where
-in the code it plugs in, and when it's done.
+Planned work after the first release (`VectorTileLayer`, live style edits).
+Each section is written to become one GitHub issue: the problem, the
+approach, where in the code it plugs in, and when it's done.
 
 ## 1. First-class 3D and terrain
 
-**Problem.** v1 is tuned for 2D. In 3D:
+**Problem.** The first release is tuned for 2D. In 3D:
 
 - labels sit at height 0 and are drawn through terrain;
 - a tilted view reads every label tile at the zoom of the screen centre, so
@@ -158,16 +158,15 @@ panning stays as it is.
 
 Done: the name (`@artish-io/cesium-vector-tiles`), the MIT license, the
 build to JavaScript and `.d.ts` with the worker as its own file, the package
-metadata, package checks in CI (publint, arethetypeswrong), and the
-playground on GitHub Pages.
+metadata, package checks in CI (publint, arethetypeswrong), CI against the
+oldest and newest Cesium the peer range allows, a smoke test of the packed
+tarball in Vite and webpack apps, a tag-driven release workflow with npm
+provenance, and the playground on GitHub Pages.
 
 Left:
 
-- A release workflow that publishes to npm with provenance from a tag.
-- Test the supported Cesium range in CI: the oldest `cesium` the peer range
-  allows and the latest.
-- A smoke test that installs the packed tarball into a fresh Vite app and
-  webpack app and checks the worker loads.
+- Extend the smoke test to load the worker in a headless browser. Today it
+  checks that each bundler emits it as its own file.
 
 ## Smaller gaps
 

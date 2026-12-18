@@ -4,7 +4,7 @@ The demo and testbed for
 [`@artish-io/cesium-vector-tiles`](../../packages/cesium-vector-tiles): a
 full-window Cesium globe with a vector basemap, a panel to change every option
 live, and a style editor. It's published at
-[artish-io.github.io/cesium-vector-tiles](https://artish-io.github.io/cesium-vector-tiles/).
+[sheldon-st.github.io/cesium-vector-tiles](https://sheldon-st.github.io/cesium-vector-tiles/).
 
 It uses only the package's public API, plus `cesium`, `lil-gui`, CodeMirror
 and MapLibre's style-spec (for the style editor), so it doubles as an example
@@ -37,9 +37,9 @@ not only this one:
 
 | Panel   | Controls                                                                                                                                                                                                                                                                                                                                  |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Basemap | **Style:** Positron, Voyager, Dark Matter, or any MapLibre style URL with one vector source. **Swipe vs raster:** CARTO raster tiles (no labels) on the left, vector tiles on the right; drag the divider.                                                                                                                                |
+| Basemap | **Style:** CARTO's Positron, Voyager and Dark Matter; OpenFreeMap's Liberty and Bright (OpenMapTiles schema, no key); or any MapLibre style URL with one vector source. **Swipe vs raster:** for the CARTO styles, raster tiles (no labels) on the left, vector tiles on the right; drag the divider.                                     |
 | Tiles   | **Screen-space error:** the globe's `maximumScreenSpaceError`. The default √½ picks the tile level MapLibre would. **Paint for:** the `pixelRatio` tiles are painted at (the screen's, 1× or 2×).                                                                                                                                         |
-| Labels  | Every `LabelOptions` value: street names, update while moving, fetch and placement intervals, preload margin, most labels. **Language:** switches label names through the style's `global-state`, without repainting tiles.                                                                                                               |
+| Labels  | Every `LabelOptions` value: street names, update while moving, fetch and placement intervals, preload margin, most labels. **Language:** switches label names through the style's `global-state`, without repainting tiles. It works on styles that read `name:en` (the CARTO ones).                                                      |
 | View    | 2D, Columbus view or 3D. **Fly to:** preset places, including one across the antimeridian. **Tilted 3D view:** a pitched camera over a city. **Device resolution**, **Lower while moving** (CSS-pixel resolution during camera motion), **OIT** (Cesium's order-independent translucency; reloads). **Frame rate:** Cesium's FPS counter. |
 
 ## Style editor

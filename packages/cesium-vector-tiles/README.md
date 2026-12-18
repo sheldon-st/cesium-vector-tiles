@@ -14,8 +14,14 @@ layer.addTo(viewer)
 layer.setPaintProperty("water", "fill-color", "#9cf")
 ```
 
+The map data comes from whoever serves the style, under their terms. The
+example uses CARTO's basemaps, which need a
+[license](https://carto.com/basemaps) for some uses;
+[OpenFreeMap](https://openfreemap.org/) serves styles without a key. The
+style's attribution shows in Cesium's credits.
+
 Source, playground and roadmap:
-[github.com/artish-io/cesium-vector-tiles](https://github.com/artish-io/cesium-vector-tiles).
+[github.com/sheldon-st/cesium-vector-tiles](https://github.com/sheldon-st/cesium-vector-tiles).
 The repository README explains how it works; this page is the API reference.
 
 ## Install
@@ -248,7 +254,7 @@ scene).
 - tile cover of a view, flat and tilted.
 
 Map behaviour (repaints without blank frames, edit batching, label timing) is
-checked in the [playground](https://github.com/artish-io/cesium-vector-tiles/tree/main/examples/playground),
+checked in the [playground](https://github.com/sheldon-st/cesium-vector-tiles/tree/main/examples/playground),
 which has every option and a style editor on a panel.
 
 ## License
