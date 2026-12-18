@@ -3,11 +3,12 @@
 export interface StylePreset {
   label: string
   styleUrl: string
-  /** CARTO raster tiles without labels, to compare against. */
-  raster: string
+  /** Raster tiles without labels to compare against, where there are any. */
+  raster?: string
 }
 
-const CARTO_CREDIT = "© OpenStreetMap contributors © CARTO"
+/** Attribution for CARTO's raster tiles; vector styles carry their own. */
+export const CARTO_CREDIT = "© OpenStreetMap contributors © CARTO"
 
 function carto(label: string, gl: string, raster: string): StylePreset {
   return {
@@ -17,13 +18,25 @@ function carto(label: string, gl: string, raster: string): StylePreset {
   }
 }
 
+/**
+ * OpenFreeMap: tiles in the OpenMapTiles schema and styles for them, served
+ * without an API key. A different schema and style family from CARTO's, so
+ * these exercise other parts of the renderer.
+ */
+function openFreeMap(label: string, name: string): StylePreset {
+  return {
+    label: `${label} (OpenFreeMap)`,
+    styleUrl: `https://tiles.openfreemap.org/styles/${name}`,
+  }
+}
+
 export const STYLES: Record<string, StylePreset> = {
   positron: carto("Positron", "positron", "light_nolabels"),
   voyager: carto("Voyager", "voyager", "rastertiles/voyager_nolabels"),
   "dark-matter": carto("Dark Matter", "dark-matter", "dark_nolabels"),
+  "ofm-liberty": openFreeMap("Liberty", "liberty"),
+  "ofm-bright": openFreeMap("Bright", "bright"),
 }
-
-export const CREDIT = CARTO_CREDIT
 
 const CARTO_KEY = (
   import.meta.env.VITE_CARTO_API_KEY as string | undefined
