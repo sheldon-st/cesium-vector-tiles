@@ -1,6 +1,7 @@
 # cesium-vector-tiles
 
 [![CI](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml/badge.svg)](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@artish-io/cesium-vector-tiles.svg)](https://www.npmjs.com/package/@artish-io/cesium-vector-tiles)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Draw [MapLibre styles](https://maplibre.org/maplibre-style-spec/) in
@@ -28,7 +29,7 @@ style's attribution shows in Cesium's credits.
 Every option on a panel, and a style editor.
 
 > **Status:** early. The API follows MapLibre's and should hold, but expect
-> changes before 1.0. Not on npm yet.
+> changes before 1.0.
 
 ## Why
 
