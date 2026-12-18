@@ -161,7 +161,8 @@ pnpm test           # unit tests (Node's test runner, no build needed)
 pnpm typecheck
 pnpm check          # Biome lint and format; `pnpm check --write` fixes
 pnpm build          # library dist/ and playground build
-pnpm verify         # everything CI runs
+pnpm smoke          # the packed tarball in fresh Vite and webpack apps
+pnpm verify         # what CI runs, except the smoke test
 ```
 
 The playground imports the library's TypeScript sources directly, so edits

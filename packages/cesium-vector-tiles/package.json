@@ -57,6 +57,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/*.test.mjs\"",
     "check:package": "pnpm build && publint --strict && attw --pack . --profile esm-only",
+    "smoke": "node scripts/smoke-test.mjs",
     "prepack": "pnpm build"
   },
   "dependencies": {

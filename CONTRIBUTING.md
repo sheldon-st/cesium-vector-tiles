@@ -22,7 +22,7 @@ and the tests. Skip them once with `LEFTHOOK=0`.
 ## Before you open a pull request
 
 ```bash
-pnpm verify         # Biome, typecheck, tests, build, package checks: what CI runs
+pnpm verify         # Biome, typecheck, tests, build, package checks
 ```
 
 Then look at the change in the playground, in 2D and 3D. Rendering and label
@@ -62,13 +62,23 @@ Refactors, tests, CI and docs don't need one.
 
 ## Releasing
 
-Releases are cut by hand for now, from `main`:
+Releases are published from CI by
+[`.github/workflows/release.yml`](.github/workflows/release.yml) when a
+version tag is pushed:
 
 1. Move the `## [Unreleased]` entries under `## [x.y.z] - YYYY-MM-DD`, and
    set `version` in `packages/cesium-vector-tiles/package.json` to match.
    While the version is 0.x, a breaking change bumps the minor version.
-2. Commit `release: vx.y.z`, then run `pnpm verify`.
-3. `pnpm --filter @artish-io/cesium-vector-tiles publish` (its `prepack`
-   builds `dist/`), then tag `vx.y.z` and push the tag.
+2. Commit `release: vx.y.z` on `main` and push it.
+3. Tag it `vx.y.z` and push the tag.
 
-Publishing from CI with npm provenance is on the roadmap.
+The workflow checks that the tag, the package version and the changelog
+agree, runs `pnpm verify` and `pnpm smoke`, publishes to npm with
+provenance, and makes a GitHub release from the changelog section. A version
+with a prerelease suffix (`0.2.0-beta.1`) is published under the `next`
+dist-tag.
+
+`pnpm smoke` packs the library, installs the tarball into fresh Vite and
+webpack apps and checks that each emits the tile worker as its own file. Run
+it locally after changing the build or the worker URL; it needs network
+access.

@@ -22,7 +22,8 @@ pnpm test                # all tests; one file: node --test packages/cesium-vect
 pnpm typecheck
 pnpm check               # Biome; --write applies safe fixes
 pnpm build               # dist/ + playground
-pnpm verify              # what CI runs
+pnpm smoke               # packed tarball in fresh Vite and webpack apps (network)
+pnpm verify              # what CI runs (except smoke)
 ```
 
 ## Rules
