@@ -1,6 +1,6 @@
 {
   "name": "@artish-io/cesium-vector-tiles",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MapLibre styles in CesiumJS: vector (MVT) tiles painted in workers, labels placed on screen.",
   "keywords": [
     "cesium",

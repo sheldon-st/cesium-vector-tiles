@@ -28,8 +28,8 @@ pnpm verify              # what CI runs (except smoke)
 
 ## Rules
 
-- Commits are authored as `Stephen Sheldon <sheldon.st@northeastern.edu>`
-  (set in this clone's git config). Don't change it.
+- Keep the commit author from this clone's git config, and add no
+  co-author or tool attribution lines.
 - Conventional Commits. A user-visible change adds a bullet under
   `## [Unreleased]` in `packages/cesium-vector-tiles/CHANGELOG.md`.
 - Don't hand-edit `version` or publish to npm unless asked.

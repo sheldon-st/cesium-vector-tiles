@@ -4,10 +4,8 @@
 #
 # Auth: npm trusted publishing (OIDC). Set it up on npmjs.com under the
 # package's Settings → Trusted publisher: GitHub Actions, repository
-# sheldon-st/cesium-vector-tiles, workflow release.yml, environment npm.
-# npm only offers that once the package exists, so for the first release add
-# an NPM_TOKEN secret (a granular token with publish rights to @artish-io) to
-# the npm environment, and delete it once trusted publishing is set up.
+# sheldon-st/cesium-vector-tiles, workflow release.yml, environment npm. No
+# npm token is stored.
 name: Release
 
 on:
@@ -69,9 +67,6 @@ jobs:
           tag=latest
           case "${{ steps.version.outputs.version }}" in *-*) tag=next ;; esac
           npm publish --provenance --access public --tag "$tag"
-        env:
-          # Only for the first release; empty once trusted publishing is set up.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: GitHub release
         run: |
