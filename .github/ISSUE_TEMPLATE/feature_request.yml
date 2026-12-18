@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check [docs/roadmap.md](https://github.com/artish-io/cesium-vector-tiles/blob/main/docs/roadmap.md) first: picking, more sources, icons and 3D are planned there.
+        Check [docs/roadmap.md](https://github.com/sheldon-st/cesium-vector-tiles/blob/main/docs/roadmap.md) first: picking, more sources, icons and 3D are planned there.
   - type: textarea
     id: need
     attributes:

@@ -1,6 +1,6 @@
 # cesium-vector-tiles
 
-[![CI](https://github.com/artish-io/cesium-vector-tiles/actions/workflows/ci.yml/badge.svg)](https://github.com/artish-io/cesium-vector-tiles/actions/workflows/ci.yml)
+[![CI](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml/badge.svg)](https://github.com/sheldon-st/cesium-vector-tiles/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Draw [MapLibre styles](https://maplibre.org/maplibre-style-spec/) in
@@ -18,7 +18,7 @@ layer.addTo(viewer)
 layer.setPaintProperty("water", "fill-color", "#9cf")
 ```
 
-**[Try the playground →](https://artish-io.github.io/cesium-vector-tiles/)**
+**[Try the playground →](https://sheldon-st.github.io/cesium-vector-tiles/)**
 Every option on a panel, and a style editor.
 
 > **Status:** early. The API follows MapLibre's and should hold, but expect

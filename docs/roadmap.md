@@ -1,12 +1,12 @@
 # Roadmap
 
-Planned work after the v1 API (`VectorTileLayer`, live style edits). Each
-section is written to become one GitHub issue: the problem, the approach, where
-in the code it plugs in, and when it's done.
+Planned work after the first release (`VectorTileLayer`, live style edits).
+Each section is written to become one GitHub issue: the problem, the
+approach, where in the code it plugs in, and when it's done.
 
 ## 1. First-class 3D and terrain
 
-**Problem.** v1 is tuned for 2D. In 3D:
+**Problem.** The first release is tuned for 2D. In 3D:
 
 - labels sit at height 0 and are drawn through terrain;
 - a tilted view reads every label tile at the zoom of the screen centre, so
