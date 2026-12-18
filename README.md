@@ -18,6 +18,12 @@ layer.addTo(viewer)
 layer.setPaintProperty("water", "fill-color", "#9cf")
 ```
 
+The map data comes from whoever serves the style, under their terms. The
+example uses CARTO's basemaps, which need a
+[license](https://carto.com/basemaps) for some uses;
+[OpenFreeMap](https://openfreemap.org/) serves styles without a key. The
+style's attribution shows in Cesium's credits.
+
 **[Try the playground →](https://sheldon-st.github.io/cesium-vector-tiles/)**
 Every option on a panel, and a style editor.
 

@@ -6,6 +6,9 @@ bigger change, open an issue first so we can agree on the approach.
 [docs/roadmap.md](docs/roadmap.md) lists what's planned and where each piece
 plugs in.
 
+Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
 ## Setup
 
 Node 22.18 or later and pnpm 10 (`corepack enable` picks the pinned version).
