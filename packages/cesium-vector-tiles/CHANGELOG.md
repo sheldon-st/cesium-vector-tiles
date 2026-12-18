@@ -7,6 +7,11 @@ version is 0.x, a minor release may break the API.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
+No changes to the library. The first release published by npm trusted
+publishing from GitHub Actions, without a stored token.
+
 ## [0.1.0] - 2026-12-17
 
 First public release.

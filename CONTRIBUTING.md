@@ -72,8 +72,9 @@ version tag is pushed:
 1. Move the `## [Unreleased]` entries under `## [x.y.z] - YYYY-MM-DD`, and
    set `version` in `packages/cesium-vector-tiles/package.json` to match.
    While the version is 0.x, a breaking change bumps the minor version.
-2. Commit `release: vx.y.z` on `main` and push it.
-3. Tag it `vx.y.z` and push the tag.
+2. Open a pull request titled `release: vx.y.z` and merge it once CI
+   passes. `main` requires the CI checks, so it can't be pushed to directly.
+3. Tag the merged commit on `main` `vx.y.z` and push the tag.
 
 The workflow checks that the tag, the package version and the changelog
 agree, runs `pnpm verify` and `pnpm smoke`, publishes to npm with
